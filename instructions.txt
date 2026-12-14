@@ -1,0 +1,12 @@
+Port the Wii version of Glimmerdeep to the Wii U using devkitPPC + wut (Wiistero: v0.27.0a7 wiiu-ppc pack).
+
+Controls:
+- No Wii Remote / Nunchuk support, so no pointer controls: every menu is navigated with the stick / D-pad (A select, B back).
+- Wii U Pro Controller and Classic Controller (identical to Phaser's twin-stick controls), plus the Wii U GamePad with the same layout.
+- GameCube Controller through the Wii U GameCube adapter (twin-stick, attack mapped to A, interact mapped to B, dodge mapped to Z, drop item mapped to X, map mapped to Y, start button mapped to pause).
+
+GamePad screen:
+- In-game: floor map and inventory; tapping an inventory slot equips it.
+- Local Co-op party menu: the player using the GamePad also picks their skin from the GamePad touch screen.
+
+The game supports local co-op (each player selects a separate control scheme in the party menu) and online co-op (via Wiistero).

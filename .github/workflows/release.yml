@@ -1,0 +1,75 @@
+name: Build & Release Nintendo Wii U App
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-wiiu:
+    runs-on: ubuntu-latest
+    # Pinned to the devkitPPC release (16.2.0) that Wiistero's Wii U port is verified against; bump it deliberately.
+    container: devkitpro/devkitppc@sha256:04bab308c032848c1ca5a09c02b4aaa4d505efd7996aab05b9a4eb15231b2868
+
+    steps:
+      - name: Install packaging tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends zip curl ca-certificates
+
+      - name: Install WUT
+        run: dkp-pacman -Sy --noconfirm --needed wut wut-tools
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Stamp version from release tag
+        if: github.event_name == 'release'
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          sed -i "s|<version>.*</version>|<version>${VERSION}</version>|" meta.xml
+          sed -i "s|<release_date>.*</release_date>|<release_date>$(date -u +%Y%m%d%H%M%S)</release_date>|" meta.xml
+          grep -E "<version>|<release_date>" meta.xml
+
+      # CMakeLists.txt downloads the pinned pre-built Wiistero wiiu-ppc pack from the faqro/wiistero-homebrew release
+      # (tag and SHA-256 are set there); nothing of Wiistero is compiled here.
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+                -DCMAKE_TOOLCHAIN_FILE=cmake/WiiUToolchain.cmake \
+                -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build glimmerdeep.rpx / glimmerdeep.wuhb
+        run: |
+          cmake --build build -j"$(nproc)"
+          ls -lh build/glimmerdeep.rpx build/glimmerdeep.wuhb
+
+      - name: Package Homebrew Launcher layout
+        run: |
+          mkdir -p dist/wiiu/apps/glimmerdeep dist/glimmerdeep
+          cp build/glimmerdeep.rpx dist/wiiu/apps/glimmerdeep/glimmerdeep.rpx
+          cp meta.xml dist/wiiu/apps/glimmerdeep/meta.xml
+          if [ -f icon.png ]; then cp icon.png dist/wiiu/apps/glimmerdeep/icon.png; fi
+          # Optional CA bundle for wss:// signaling (the game also embeds one as a fallback)
+          curl -fsSL -o dist/glimmerdeep/cacert.pem https://curl.se/ca/cacert.pem
+          cp build/glimmerdeep.wuhb dist/wiiu/apps/glimmerdeep.wuhb
+          (cd dist && zip -r ../glimmerdeep-wiiu.zip wiiu glimmerdeep)
+          cp build/glimmerdeep.wuhb glimmerdeep-wiiu.wuhb
+          ls -lh glimmerdeep-wiiu.zip glimmerdeep-wiiu.wuhb
+
+      - name: Upload app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: glimmerdeep-wiiu
+          path: dist
+
+      - name: Attach app to GitHub Release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            glimmerdeep-wiiu.zip
+            glimmerdeep-wiiu.wuhb
