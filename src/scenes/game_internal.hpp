@@ -193,6 +193,10 @@ struct ActiveSkeleton {
     int formationIndex = 0;
     bool flipX = false;
     bool alive = true;
+    float pathTimerMs = 0.0f; // cached BFS waypoint, refreshed on a short interval
+    float pathGoalX = 0.0f, pathGoalY = 0.0f;
+    float pathWpX = 0.0f, pathWpY = 0.0f;
+    bool pathDirect = true;
 };
 
 struct ActivePet {
@@ -532,6 +536,7 @@ extern GameCtx g_game;
 // Shared helpers across game modules
 bool isRoomAuthority();
 bool isPointSolid(float x, float y, bool includeDoors = true);
+bool isWallSolid(float x, float y);
 void resolveCircleWalls(float& x, float& y, float radius, bool includeDoors);
 void triggerCameraShake(float ms, float intensityPx);
 void showToast(const std::string& msg, uint32_t color = 0x66ffd9);

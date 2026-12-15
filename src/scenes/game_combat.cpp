@@ -316,7 +316,7 @@ void spawnCloudbreakerPulse(float originX, float originY, float angle, bool isLo
     for (int step = 1; step <= 9; ++step) {
         float px = originX + c * (step * 16.0f), py = originY + s * (step * 16.0f);
         if (px < 17.0f || px > g_game.roomWidthPx - 17.0f || py < 17.0f || py > g_game.roomHeightPx - 17.0f) break;
-        if (isPointSolid(px, py, false)) break;
+        if (isWallSolid(px, py)) break;
         fxDelay((step - 1) * 28.0f, [=]() {
             if (g_game.localPlayers.empty() || !g_game.currentRoom) return;
             fxCloudbreakerTremor(px, py, angle, step);
@@ -395,7 +395,7 @@ void spawnMeleeAttack(float x, float y, float angle, const std::string& weaponId
         for (float d = 8.0f; d <= range; d += 4.0f) {
             float px = x + std::cos(angle) * d, py = y + std::sin(angle) * d;
             if (px < 17.0f || px > g_game.roomWidthPx - 17.0f || py < 17.0f || py > g_game.roomHeightPx - 17.0f ||
-                isPointSolid(px, py, false)) { forkReach = d; break; }
+                isWallSolid(px, py)) { forkReach = d; break; }
         }
         float thrust = std::min(forkReach, (isSunRapier || isCrystalGlaive) ? 28.0f : 36.0f);
         const char* tex = isSunRapier ? "item_sun_rapier" : isCrystalGlaive ? "item_crystal_glaive" : "item_shadow_fork";
@@ -584,7 +584,7 @@ void spawnWeaponAttack(float x, float y, float angle, const std::string& weaponI
         for (float d = 8.0f; d <= w->range; d += step) {
             float px = x + std::cos(angle) * d, py = y + std::sin(angle) * d;
             if (px < 17.0f || px > g_game.roomWidthPx - 17.0f || py < 17.0f || py > g_game.roomHeightPx - 17.0f ||
-                isPointSolid(px, py, false)) { reach = d; break; }
+                isWallSolid(px, py)) { reach = d; break; }
         }
         fxHeldWeaponPulse(x, y, angle, prism, reach);
         return;
@@ -614,7 +614,7 @@ void spawnWeaponAttack(float x, float y, float angle, const std::string& weaponI
         for (float d = 8.0f; d <= 32.0f; d += 4.0f) {
             float px = x + cosA * d, py = y + sinA * d;
             if (px < 17.0f || px > g_game.roomWidthPx - 17.0f || py < 17.0f || py > g_game.roomHeightPx - 17.0f ||
-                isPointSolid(px, py, false)) { reach = d; break; }
+                isWallSolid(px, py)) { reach = d; break; }
         }
         g_audio.playSfx(SfxId::Stab);
         float thrust = std::min(reach, 20.0f);
@@ -658,7 +658,7 @@ void spawnWeaponAttack(float x, float y, float angle, const std::string& weaponI
         float len = w->range;
         for (float d = 8.0f; d <= w->range; d += 4.0f) {
             float px = x + cosA * d, py = y + sinA * d;
-            if (isPointSolid(px, py, false)) { ex = px; ey = py; len = d; break; }
+            if (isWallSolid(px, py)) { ex = px; ey = py; len = d; break; }
         }
         addLightningFx(x, y, ex, ey);
         spawnParticles(ex, ey, 0x6ef3ff, 5);
@@ -1446,7 +1446,7 @@ void updateHeldWeapons(LocalPlayerActor& actor, float dt) {
         for (float d = 8.0f; d <= w->range; d += 3.0f) {
             float px = actor.state.x + cosA * d, py = actor.state.y + sinA * d;
             if (px < 17.0f || px > g_game.roomWidthPx - 17.0f || py < 17.0f || py > g_game.roomHeightPx - 17.0f ||
-                isPointSolid(px, py, false)) { endX = px; endY = py; break; }
+                isWallSolid(px, py)) { endX = px; endY = py; break; }
             bool stop = false;
             for (auto& c : g_game.crates) {
                 if (c.alive && std::fabs(px - c.x) < 8.5f && std::fabs(py - c.y) < 8.5f) { hitC = &c; stop = true; break; }
@@ -1683,7 +1683,7 @@ void updatePrismBeams(float dt) {
         float beamLen = pb.range;
         for (float d = 8.0f; d <= pb.range; d += 3.0f) {
             float px = sx + cosA * d, py = sy + sinA * d;
-            if (isPointSolid(px, py, false)) { ex = px; ey = py; beamLen = d; break; }
+            if (isWallSolid(px, py)) { ex = px; ey = py; beamLen = d; break; }
         }
         pb.endX = ex; pb.endY = ey;
 
@@ -1736,10 +1736,6 @@ static void frozenEnemyProjectileContact(ActiveProjectile& pr) {
             pr.color = 0x6ef3ff;
             g_audio.playSfx(SfxId::Swing);
             spawnParticles(pr.x, pr.y, 0x6ef3ff, 4);
-            return;
-        }
-        if (lp.dodgeMs > 0.0f && d < 10.0f) {
-            pr.alive = false;
             return;
         }
         if (d < 10.0f) {
@@ -1892,9 +1888,26 @@ void updateProjectiles(float dt) {
         float ny = pr.y + pr.vy * sec;
 
         // Wall bounce or impact
-        if (!(pr.boomerang && pr.returning) && isPointSolid(nx, ny, false)) {
-            bool hitX = isPointSolid(nx, pr.y, false);
-            bool hitY = isPointSolid(pr.x, ny, false);
+        // Boomerangs use Phaser's wall padding (+3px on every wall box) and an 18px room-bounds margin; crates are handled separately below
+        auto boomerangSolid = [&](float px, float py) {
+            if (px < 18.0f || px > g_game.roomWidthPx - 18.0f || py < 18.0f || py > g_game.roomHeightPx - 18.0f) return true;
+            for (const auto& t : g_game.solidWallTiles)
+                if (std::fabs(px - (t.first * 16.0f + 8.0f)) < 11.0f && std::fabs(py - (t.second * 16.0f + 8.0f)) < 11.0f) return true;
+            if (g_game.currentRoom) {
+                for (const auto& pil : g_game.currentRoom->pillars)
+                    if (std::fabs(px - (pil.tx * 16.0f + 16.0f)) < 17.0f && std::fabs(py - (pil.ty * 16.0f + 16.0f)) < 17.0f) return true;
+                for (const auto& blk : g_game.currentRoom->puzzleBlocks)
+                    if (std::fabs(px - (blk.tx * 16.0f + 8.0f)) < 10.0f && std::fabs(py - (blk.ty * 16.0f + 8.0f)) < 10.0f) return true;
+            }
+            return false;
+        };
+        auto solidFor = [&](float px, float py) {
+            if (!pr.boomerang) return isPointSolid(px, py, false);
+            return boomerangSolid(px, py);
+        };
+        if (!(pr.boomerang && pr.returning) && solidFor(nx, ny)) {
+            bool hitX = solidFor(nx, pr.y);
+            bool hitY = solidFor(pr.x, ny);
             if (!hitX && !hitY) { hitX = hitY = true; }
             float rvx = hitX ? -pr.vx : pr.vx;
             float rvy = hitY ? -pr.vy : pr.vy;
@@ -1906,9 +1919,14 @@ void updateProjectiles(float dt) {
             if (pr.bouncesLeft > 0) {
                 pr.bouncesLeft--;
                 pr.vx = rvx; pr.vy = rvy;
+                if (pr.boomerang && pr.bouncesLeft <= 0) { pr.returning = true; pr.hitUids.clear(); }
                 nx = pr.x + pr.vx * sec;
                 ny = pr.y + pr.vy * sec;
-                if (isPointSolid(nx, ny, false)) { nx = pr.x; ny = pr.y; }
+                if (solidFor(nx, ny)) { nx = pr.x; ny = pr.y; }
+            } else if (pr.boomerang) {
+                pr.returning = true;
+                pr.hitUids.clear();
+                nx = pr.x; ny = pr.y;
             } else {
                 float spd = std::max(1.0f, std::hypot(pr.vx, pr.vy));
                 if (pr.starBomb) triggerStarBomb(pr.x, pr.y, pr.fromRemoteEvent);
@@ -1934,12 +1952,44 @@ void updateProjectiles(float dt) {
             // Crate collision
             bool consumed = false;
             for (auto& c : g_game.crates) {
-                if (c.alive && dist2(pr.x, pr.y, c.x, c.y) < 12.0f) {
-                    if (!pr.fromRemoteEvent && !pr.slimeSplatter) smashCrate(c);
+                if (!c.alive) continue;
+                const float pad = pr.boomerang ? 3.0f : 1.0f;
+                const float hw = 8.0f + pad, hh = 8.0f + pad;
+                const float dx = pr.x - c.x, dy = pr.y - c.y;
+                if (std::fabs(dx) >= hw || std::fabs(dy) >= hh) continue;
+                if (!pr.fromRemoteEvent && !pr.slimeSplatter) smashCrate(c);
+                if (pr.bouncesLeft > 0) {
+                    pr.bouncesLeft--;
+                    if (hw - std::fabs(dx) < hh - std::fabs(dy)) {
+                        float dir = dx > 0.0f ? 1.0f : (dx < 0.0f ? -1.0f : (pr.vx < 0.0f ? 1.0f : -1.0f));
+                        pr.vx = dir * std::fabs(pr.vx);
+                        pr.x = c.x + dir * (hw + 1.0f);
+                    } else {
+                        float dir = dy > 0.0f ? 1.0f : (dy < 0.0f ? -1.0f : (pr.vy < 0.0f ? 1.0f : -1.0f));
+                        pr.vy = dir * std::fabs(pr.vy);
+                        pr.y = c.y + dir * (hh + 1.0f);
+                    }
+                    if (pr.boomerang && pr.bouncesLeft <= 0) { pr.returning = true; pr.hitUids.clear(); }
+                } else if (pr.boomerang) {
+                    pr.returning = true;
+                    pr.hitUids.clear();
+                } else {
+                    const float spd = std::max(1.0f, std::hypot(pr.vx, pr.vy));
                     if (pr.starBomb) triggerStarBomb(pr.x, pr.y, pr.fromRemoteEvent);
-                    if (!pr.boomerang) { pr.alive = false; consumed = true; }
-                    break;
+                    else if (pr.starShatter) {
+                        const float sx = pr.x - pr.vx / spd * 4.0f, sy = pr.y - pr.vy / spd * 4.0f;
+                        spawnStarShatterShards(sx, sy, pr.ownerId);
+                        if (!pr.fromRemoteEvent) openSecretWallAt(sx, sy);
+                    }
+                    else if (pr.healsAlly) dropMissedSyringe(pr, pr.x - pr.vx / spd * 6.0f, pr.y - pr.vy / spd * 6.0f);
+                    else {
+                        if (pr.slimeSplatter) spawnSlimeSplatter(pr.x, pr.y, false);
+                        spawnParticles(pr.x, pr.y, pr.color, 3);
+                    }
+                    pr.alive = false;
+                    consumed = true;
                 }
+                break;
             }
             if (consumed) continue;
 
@@ -2096,10 +2146,6 @@ void updateProjectiles(float dt) {
                     done = true;
                     break;
                 }
-                if (lp.dodgeMs > 0.0f && d < 10.0f) {
-                    pr.alive = false;
-                    break;
-                }
                 if (d < 10.0f) {
                     for (auto& e : g_game.enemies) if (e.uid == pr.shooterUid) e.blockedShots = 0;
                     if (pr.burns) StatusEffects::add(lp.state.statusEffects, StatusEffectId::Burning, 3000.0f);
@@ -2184,6 +2230,124 @@ void updateGrapples(float dt) {
     }
 }
 
+namespace {
+
+constexpr float SKELETON_REPATH_MS = 150.0f;
+
+bool skeletonNearHazard(float x, float y, float r) {
+    for (const auto& h : g_game.hazards)
+        if (std::fabs(x - h.x) < r && std::fabs(y - h.y) < r) return true;
+    return false;
+}
+
+// Centres of everything skeletons treat as an obstacle: walls, room pillars, crates and push blocks
+void collectSkeletonObstacles(std::vector<std::pair<float, float>>& out) {
+    for (const auto& t : g_game.solidWallTiles) out.emplace_back(t.first * 16.0f + 8.0f, t.second * 16.0f + 8.0f);
+    if (g_game.currentRoom) {
+        for (const auto& pil : g_game.currentRoom->pillars) out.emplace_back(pil.tx * 16.0f + 16.0f, pil.ty * 16.0f + 16.0f);
+        for (const auto& blk : g_game.currentRoom->puzzleBlocks) out.emplace_back(blk.tx * 16.0f + 8.0f, blk.ty * 16.0f + 8.0f);
+    }
+    for (const auto& c : g_game.crates) if (c.alive) out.emplace_back(c.x, c.y);
+}
+
+bool hasClearSkeletonLine(const std::vector<std::pair<float, float>>& obs, float x1, float y1, float x2, float y2, bool avoidHazards) {
+    if (avoidHazards && skeletonNearHazard(x2, y2, 11.0f)) return false;
+    float dist = dist2(x1, y1, x2, y2);
+    if (dist <= 6.0f) return true;
+    int steps = static_cast<int>(std::ceil(dist / 6.0f));
+    float maxX = static_cast<float>(g_game.roomWidthPx) - 20.0f;
+    float maxY = static_cast<float>(g_game.roomHeightPx) - 20.0f;
+    for (int s = 1; s < steps; ++s) {
+        float t = static_cast<float>(s) / static_cast<float>(steps);
+        float px = x1 + (x2 - x1) * t, py = y1 + (y2 - y1) * t;
+        if (px < 20.0f || px > maxX || py < 20.0f || py > maxY) return false;
+        for (const auto& o : obs)
+            if (std::fabs(px - o.first) < 11.0f && std::fabs(py - o.second) < 11.0f) return false;
+        if (avoidHazards && skeletonNearHazard(px, py, 11.0f)) return false;
+    }
+    return true;
+}
+
+// Mirrors Phaser getSkeletonPathWaypoint: straight line when clear, else 8-direction BFS on a 16px grid
+void skeletonWaypoint(float fromX, float fromY, float toX, float toY, bool avoidHazards, float& outX, float& outY, bool& direct) {
+    std::vector<std::pair<float, float>> obs;
+    collectSkeletonObstacles(obs);
+    direct = true;
+    outX = toX; outY = toY;
+    if (hasClearSkeletonLine(obs, fromX, fromY, toX, toY, avoidHazards)) return;
+
+    const int cols = std::max(11, static_cast<int>(std::lround(g_game.roomWidthPx / 16.0f)));
+    const int rows = std::max(11, static_cast<int>(std::lround(g_game.roomHeightPx / 16.0f)));
+    std::vector<uint8_t> blocked(static_cast<size_t>(cols * rows), 0);
+    for (int ty = 0; ty < rows; ++ty)
+        for (int tx = 0; tx < cols; ++tx)
+            if (tx == 0 || tx == cols - 1 || ty == 0 || ty == rows - 1) blocked[ty * cols + tx] = 1;
+    auto mark = [&](float wx, float wy) {
+        int tx = std::max(0, std::min(cols - 1, static_cast<int>(std::floor(wx / 16.0f))));
+        int ty = std::max(0, std::min(rows - 1, static_cast<int>(std::floor(wy / 16.0f))));
+        blocked[ty * cols + tx] = 1;
+    };
+    for (const auto& o : obs) mark(o.first, o.second);
+    if (avoidHazards) for (const auto& h : g_game.hazards) mark(h.x, h.y);
+
+    auto cl = [](int v, int lo, int hi) { return std::max(lo, std::min(hi, v)); };
+    int sx = cl(static_cast<int>(std::floor(fromX / 16.0f)), 1, cols - 2);
+    int sy = cl(static_cast<int>(std::floor(fromY / 16.0f)), 1, rows - 2);
+    int gx = cl(static_cast<int>(std::floor(toX / 16.0f)), 1, cols - 2);
+    int gy = cl(static_cast<int>(std::floor(toY / 16.0f)), 1, rows - 2);
+    if (sx == gx && sy == gy) return;
+
+    std::vector<int> parent(static_cast<size_t>(cols * rows), -1);
+    const int startIdx = sy * cols + sx, goalIdx = gy * cols + gx;
+    parent[startIdx] = startIdx;
+    std::vector<int> queue;
+    queue.push_back(startIdx);
+    size_t head = 0;
+    int bestIdx = startIdx;
+    int bestDist = std::abs(sx - gx) + std::abs(sy - gy);
+    static const int dirs[8][2] = { {1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1} };
+    bool found = false;
+    while (head < queue.size()) {
+        int cur = queue[head++];
+        if (cur == goalIdx) { found = true; break; }
+        int cx = cur % cols, cy = cur / cols;
+        for (const auto& d : dirs) {
+            int nx = cx + d[0], ny = cy + d[1];
+            if (nx < 1 || nx > cols - 2 || ny < 1 || ny > rows - 2) continue;
+            int nIdx = ny * cols + nx;
+            if ((nIdx != goalIdx || avoidHazards) && blocked[nIdx]) continue;
+            if (d[0] != 0 && d[1] != 0 && (blocked[cy * cols + nx] || blocked[ny * cols + cx])) continue;
+            if (parent[nIdx] != -1) continue;
+            parent[nIdx] = cur;
+            queue.push_back(nIdx);
+            int h = std::abs(nx - gx) + std::abs(ny - gy);
+            if (h < bestDist) { bestDist = h; bestIdx = nIdx; }
+        }
+    }
+    int trace = found ? goalIdx : bestIdx;
+    if (trace == startIdx) {
+        if (avoidHazards) { outX = fromX; outY = fromY; direct = false; }
+        return;
+    }
+    while (parent[trace] != startIdx && parent[trace] != -1) trace = parent[trace];
+    direct = false;
+    outX = static_cast<float>(trace % cols) * 16.0f + 8.0f;
+    outY = static_cast<float>(trace / cols) * 16.0f + 8.0f;
+}
+
+void skeletonPathTo(ActiveSkeleton& sk, float toX, float toY, float dt, float& wx, float& wy) {
+    sk.pathTimerMs -= dt;
+    if (sk.pathTimerMs <= 0.0f || dist2(sk.pathGoalX, sk.pathGoalY, toX, toY) > 12.0f) {
+        sk.pathTimerMs = SKELETON_REPATH_MS;
+        sk.pathGoalX = toX; sk.pathGoalY = toY;
+        skeletonWaypoint(sk.x, sk.y, toX, toY, true, sk.pathWpX, sk.pathWpY, sk.pathDirect);
+    }
+    wx = sk.pathDirect ? toX : sk.pathWpX;
+    wy = sk.pathDirect ? toY : sk.pathWpY;
+}
+
+} // namespace
+
 void updateSummonedSkeletons(float dt) {
     float sec = dt / 1000.0f;
     g_game.skeletons.erase(std::remove_if(g_game.skeletons.begin(), g_game.skeletons.end(),
@@ -2209,8 +2373,10 @@ void updateSummonedSkeletons(float dt) {
         if (tgt) {
             float dx = std::max(22.0f, std::min(std::max(22.0f, static_cast<float>(g_game.roomWidthPx) - 22.0f), tgt->x + std::cos(formA) * 11.0f));
             float dy = std::max(22.0f, std::min(std::max(22.0f, static_cast<float>(g_game.roomHeightPx) - 22.0f), tgt->y + std::sin(formA) * 11.0f));
-            float wd = dist2(sk.x, sk.y, dx, dy);
-            float ma = std::atan2(dy - sk.y, dx - sk.x);
+            float wpx, wpy;
+            skeletonPathTo(sk, dx, dy, dt, wpx, wpy);
+            float wd = dist2(sk.x, sk.y, wpx, wpy);
+            float ma = std::atan2(wpy - sk.y, wpx - sk.x);
             float aa = std::atan2(tgt->y - sk.y, tgt->x - sk.x);
             sk.flipX = std::cos(aa) < 0.0f;
             if (bd > 12.0f && wd > 2.0f) { mvx = std::cos(ma) * 72.0f; mvy = std::sin(ma) * 72.0f; }
@@ -2224,10 +2390,15 @@ void updateSummonedSkeletons(float dt) {
             float ty = std::max(22.0f, std::min(std::max(22.0f, static_cast<float>(g_game.roomHeightPx) - 22.0f), owner->state.y + std::sin(formA) * 18.0f));
             float d = dist2(sk.x, sk.y, tx, ty);
             if (d > 6.0f) {
-                float a = std::atan2(ty - sk.y, tx - sk.x);
-                sk.flipX = std::cos(a) < 0.0f;
-                float spd = std::min(86.0f, 38.0f + d * 1.4f);
-                mvx = std::cos(a) * spd; mvy = std::sin(a) * spd;
+                float wpx, wpy;
+                skeletonPathTo(sk, tx, ty, dt, wpx, wpy);
+                float wd = dist2(sk.x, sk.y, wpx, wpy);
+                if (wd > 2.0f) {
+                    float a = std::atan2(wpy - sk.y, wpx - sk.x);
+                    sk.flipX = std::cos(a) < 0.0f;
+                    float spd = std::min(86.0f, 38.0f + d * 1.4f);
+                    mvx = std::cos(a) * spd; mvy = std::sin(a) * spd;
+                }
             }
         }
 
@@ -2240,6 +2411,15 @@ void updateSummonedSkeletons(float dt) {
                 float strength = ((14.0f - d) / 14.0f) * 58.0f;
                 mvx += std::cos(pa) * strength; mvy += std::sin(pa) * strength;
             }
+        }
+
+        auto inHazard = [](float hx, float hy) { return skeletonNearHazard(hx, hy, 10.0f); };
+        if (!g_game.hazards.empty() && (mvx != 0.0f || mvy != 0.0f) && !inHazard(sk.x, sk.y)) {
+            auto sgn = [](float v) { return v > 0.0f ? 1.0f : (v < 0.0f ? -1.0f : 0.0f); };
+            float probeX = sk.x + sgn(mvx) * 6.0f, probeY = sk.y + sgn(mvy) * 6.0f;
+            if (mvx != 0.0f && inHazard(probeX, sk.y)) mvx = 0.0f;
+            if (mvy != 0.0f && inHazard(sk.x, probeY)) mvy = 0.0f;
+            if (mvx != 0.0f && mvy != 0.0f && inHazard(probeX, probeY)) { mvx = 0.0f; mvy = 0.0f; }
         }
 
         sk.x += mvx * sec;

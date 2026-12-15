@@ -43,6 +43,7 @@ struct Cmd {
     float tu0 = 0, tv0 = 0, tu1 = 0, tv1 = 0;
     int cu0 = 0, cu1 = 0, cv0 = 0, cv1 = 0;
     bool fill = false, additive = false, opaqueTex = false, aa = false;
+    float blk = 1.0f; // surface pixels per logical pixel; shapes rasterise on the logical grid like Phaser
 };
 
 std::vector<Cmd> s_cmds;
@@ -461,6 +462,11 @@ void Renderer::solidTriangle(float x0, float y0, float x1, float y1, float x2, f
     xf(x0, y0, x0, y0);
     xf(x1, y1, x1, y1);
     xf(x2, y2, x2, y2);
+    const float blk = (cur_ == &tv_) ? static_cast<float>(TV_H) / static_cast<float>(LOGICAL_H) : 2.0f;
+    {
+        const float inv = 1.0f / blk;
+        x0 *= inv; y0 *= inv; x1 *= inv; y1 *= inv; x2 *= inv; y2 *= inv;
+    }
     float area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
     if (std::fabs(area) < 1e-5f) return;
     if (area < 0.0f) {
@@ -474,8 +480,9 @@ void Renderer::solidTriangle(float x0, float y0, float x1, float y1, float x2, f
     c.x0 = x0; c.y0 = y0; c.x1 = x1; c.y1 = y1; c.x2 = x2; c.y2 = y2;
     c.rgb = rgb;
     c.a = a;
-    c.minY = std::max(0, static_cast<int>(std::floor(std::min({ y0, y1, y2 }))));
-    c.maxY = std::min(s.h, static_cast<int>(std::ceil(std::max({ y0, y1, y2 }))) + 1);
+    c.blk = blk;
+    c.minY = std::max(0, static_cast<int>(std::floor(std::min({ y0, y1, y2 }) * blk)) - 1);
+    c.maxY = std::min(s.h, static_cast<int>(std::ceil((std::max({ y0, y1, y2 }) + 1.0f) * blk)) + 1);
     if (c.minY >= c.maxY) return;
     s_cmds.push_back(c);
 }
@@ -485,10 +492,13 @@ void rasterTri(const RS& s, const Cmd& c, int cy0, int cy1) {
     const float x0 = c.x0, y0 = c.y0, x1 = c.x1, y1 = c.y1, x2 = c.x2, y2 = c.y2;
     const uint32_t rgb = c.rgb;
     const int a = c.a;
+    const float B = c.blk;
+    auto toSurf = [B](int l) { return static_cast<int>(std::lround(static_cast<float>(l) * B)); };
+    const int lw = static_cast<int>(std::ceil(static_cast<float>(s.w) / B));
     int minX = std::max(0, static_cast<int>(std::floor(std::min({ x0, x1, x2 }))));
-    int maxX = std::min(s.w - 1, static_cast<int>(std::ceil(std::max({ x0, x1, x2 }))));
-    int minY = std::max(cy0, static_cast<int>(std::floor(std::min({ y0, y1, y2 }))));
-    int maxY = std::min(cy1 - 1, static_cast<int>(std::ceil(std::max({ y0, y1, y2 }))));
+    int maxX = std::min(lw - 1, static_cast<int>(std::ceil(std::max({ x0, x1, x2 }))));
+    int minY = std::max(0, std::max(static_cast<int>(std::floor(static_cast<float>(cy0) / B)) - 1, static_cast<int>(std::floor(std::min({ y0, y1, y2 })))));
+    int maxY = std::min(static_cast<int>(std::ceil(static_cast<float>(cy1) / B)), static_cast<int>(std::ceil(std::max({ y0, y1, y2 }))));
     if (minX > maxX || minY > maxY) return;
 
     const int sr = (rgb >> 16) & 0xff, sg = (rgb >> 8) & 0xff, sb = rgb & 0xff;
@@ -510,9 +520,13 @@ void rasterTri(const RS& s, const Cmd& c, int cy0, int cy1) {
             else if (v < 0.0f) { empty = true; break; }
         }
         if (empty || lo > hi) continue;
-        uint32_t* row = s.px + static_cast<size_t>(y) * s.w;
-        for (int x = static_cast<int>(lo); x <= static_cast<int>(hi); ++x)
-            row[x] = (a == 255) ? solid : blendPixel(row[x], sr, sg, sb, a, false);
+        const int yy0 = std::max(toSurf(y), cy0), yy1 = std::min(toSurf(y + 1), cy1);
+        const int xx0 = toSurf(static_cast<int>(lo)), xx1 = std::min(toSurf(static_cast<int>(hi) + 1), s.w);
+        for (int yy = yy0; yy < yy1; ++yy) {
+            uint32_t* row = s.px + static_cast<size_t>(yy) * s.w;
+            for (int x = xx0; x < xx1; ++x)
+                row[x] = (a == 255) ? solid : blendPixel(row[x], sr, sg, sb, a, false);
+        }
     }
 }
 } // namespace
@@ -876,30 +890,11 @@ void Renderer::drawLine(float x0, float y0, float x1, float y1, float thickness,
     float dy = y1 - y0;
     float len = std::hypot(dx, dy);
     if (len < 0.001f) return;
-    float hw = thickness * 0.5f;
+    float hw = std::max(thickness, 1.0f) * 0.5f;
     float nx = (-dy / len) * hw;
     float ny = (dx / len) * hw;
     const float xs[4] = { x0 + nx, x1 + nx, x1 - nx, x0 - nx };
     const float ys[4] = { y0 + ny, y1 + ny, y1 - ny, y0 - ny };
-    if (thickness * xfScale_ < 12.0f) {
-        const Surface& s = *cur_;
-        Cmd c;
-        c.type = Cmd::AAQuad;
-        c.surf = (cur_ == &tv_) ? 0 : 1;
-        float tx[4], ty[4];
-        for (int i = 0; i < 4; ++i) xf(xs[i], ys[i], tx[i], ty[i]);
-        float area = 0.0f;
-        for (int i = 0; i < 4; ++i) { int n = (i + 1) & 3; area += tx[i] * ty[n] - tx[n] * ty[i]; }
-        if (area < 0.0f) { std::swap(tx[1], tx[3]); std::swap(ty[1], ty[3]); }
-        c.x0 = tx[0]; c.y0 = ty[0]; c.x1 = tx[1]; c.y1 = ty[1]; c.x2 = tx[2]; c.y2 = ty[2]; c.x3 = tx[3]; c.y3 = ty[3];
-        c.rgb = rgb;
-        c.a = alpha8(alpha);
-        if (c.a == 0) return;
-        c.minY = std::max(0, static_cast<int>(std::floor(std::min({ ty[0], ty[1], ty[2], ty[3] }))));
-        c.maxY = std::min(s.h, static_cast<int>(std::ceil(std::max({ ty[0], ty[1], ty[2], ty[3] }))) + 1);
-        if (c.minY < c.maxY) s_cmds.push_back(c);
-        return;
-    }
     solidQuad(xs, ys, rgb, alpha);
 }
 

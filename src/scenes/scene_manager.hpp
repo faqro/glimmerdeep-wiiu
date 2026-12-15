@@ -17,6 +17,14 @@ enum class SceneId : uint8_t {
     Credits
 };
 
+struct CarriedSkeleton {
+    std::string uid;
+    std::string staffInstanceId;
+    std::string ownerId;
+    float hp = 10.0f, maxHp = 10.0f;
+    int formationIndex = 0;
+};
+
 struct GameStartParams {
     int levelIndex = 0;
     uint32_t floorSeed = 0;
@@ -28,6 +36,7 @@ struct GameStartParams {
     bool hasCarryPlayer = false;
     PlayerStateSnapshot carryPlayer;
     std::vector<PlayerStateSnapshot> carryLocalPlayers;
+        std::vector<CarriedSkeleton> carrySkeletons;
     uint64_t carryRunStartMs = 0;
     bool boughtAnything = false;
     bool revivedAnyone = false;

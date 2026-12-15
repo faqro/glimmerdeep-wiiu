@@ -316,7 +316,7 @@ void renderMenu() {
         g_gfx.drawText(ox + 180.0f, 246.0f, "Stick / D-Pad: Navigate | A: Select | B: Back",
                        8.0f, 0x7e71b8, 0.5f, 0.5f, 336.0f);
     }
-    g_gfx.drawText(g_gfx.isWidescreen() ? (vw - 6.0f) : 354.0f, 265.0f, "v1.10.2", 8.0f, 0x6c5bb3, 1.0f, 1.0f);
+    g_gfx.drawText(g_gfx.isWidescreen() ? (vw - 6.0f) : 354.0f, 265.0f, "v1.10.3", 8.0f, 0x6c5bb3, 1.0f, 1.0f);
 
     if (s_joinModalOpen) {
         g_gfx.fillRect(0.0f, 0.0f, vw, 270.0f, 0x0b0917, 0.78f);
@@ -628,7 +628,6 @@ void rebuildJournalEntries() {
     if (s_jCat == JCat::Enemies) {
         for (int i = 0; i < Data::ENEMY_COUNT; ++i) {
             const auto& e = Data::ENEMIES[i];
-            if (std::string(e.id) == "tutorial_dummy") continue;
             bool d = g_save.isEnemyDiscovered(e.id);
             char det[96];
             std::snprintf(det, sizeof(det), "HP %d | DMG %d | %s", e.hp, e.damage, Data::enemyBehaviorName(e.behavior));
@@ -669,9 +668,19 @@ void rebuildJournalEntries() {
         auto byRarity = [](const JEntry& a, const JEntry& b) {
             return static_cast<int>(a.rarity) < static_cast<int>(b.rarity);
         };
-        std::stable_sort(disc.begin(), disc.end(), byRarity);
         std::stable_sort(undisc.begin(), undisc.end(), byRarity);
     }
+    // Discovered entries follow discovery order (items: rarity first, then discovery order), as in Phaser
+    const auto& order = (s_jCat == JCat::Enemies) ? g_save.discoveredEnemies()
+                      : (s_jCat == JCat::Bosses)  ? g_save.discoveredBosses() : g_save.discoveredItems();
+    auto orderOf = [&order](const std::string& id) {
+        return static_cast<int>(std::find(order.begin(), order.end(), id) - order.begin());
+    };
+    const bool byItemRarity = (s_jCat == JCat::Items);
+    std::stable_sort(disc.begin(), disc.end(), [&](const JEntry& a, const JEntry& b) {
+        if (byItemRarity && a.rarity != b.rarity) return static_cast<int>(a.rarity) < static_cast<int>(b.rarity);
+        return orderOf(a.id) < orderOf(b.id);
+    });
     s_jEntries.insert(s_jEntries.end(), disc.begin(), disc.end());
     s_jEntries.insert(s_jEntries.end(), undisc.begin(), undisc.end());
 }

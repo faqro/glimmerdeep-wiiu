@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(glimmerdeep_wiiu VERSION 1.10.2 LANGUAGES C CXX)
+project(glimmerdeep_wiiu VERSION 1.10.3 LANGUAGES C CXX)
 
 if(NOT WIIU)
     message(FATAL_ERROR "Configure with the Wii U toolchain file: -DCMAKE_TOOLCHAIN_FILE=cmake/WiiUToolchain.cmake")

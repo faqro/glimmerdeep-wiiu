@@ -478,6 +478,18 @@ void applyNetBossFx(const Net::Json& fx) {
         g_game.nyarBeamEndX = static_cast<float>(n.get("ex").asNumber(0.0));
         g_game.nyarBeamEndY = static_cast<float>(n.get("ey").asNumber(0.0));
     }
+    for (const auto& s : fx.get("sp").items()) {
+        float x = static_cast<float>(s.at(0).asNumber(0.0));
+        float y = static_cast<float>(s.at(1).asNumber(0.0));
+        bool fromEnemy = s.at(2).asInt(0) != 0;
+        bool known = false;
+        for (const auto& k : g_game.slimeSplatters) {
+            if (k.fromEnemy == fromEnemy && std::fabs(k.x - x) < 4.0f && std::fabs(k.y - y) < 4.0f) { known = true; break; }
+        }
+        if (known) continue;
+        spawnSlimeSplatter(x, y, fromEnemy);
+        g_game.slimeSplatters.back().lifeMs = static_cast<float>(s.at(3).asNumber(0.0));
+    }
 }
 
 namespace {
@@ -632,7 +644,7 @@ void updateNyarlathotep(ActiveEnemy& e, float angle, float dt, float slowFactor)
         float ex = e.x + cosA * 320.0f, ey = e.y + sinA * 320.0f;
         for (float d = 16.0f; d <= 320.0f; d += 4.0f) {
             float rx = e.x + cosA * d, ry = e.y + sinA * d;
-            if (isPointSolid(rx, ry, false)) { ex = rx; ey = ry; break; }
+            if (isWallSolid(rx, ry)) { ex = rx; ey = ry; break; }
             if (g_game.nyarBeamHitCdMs <= 0.0f) {
                 bool hit = false;
                 for (auto& lp : g_game.localPlayers) {
@@ -857,7 +869,7 @@ void updateBossAI(ActiveEnemy& e, float angle, float dist, float dt, float slowF
             float ex = e.x + cosA * 220.0f, ey = e.y + sinA * 220.0f;
             for (float d = 10.0f; d <= 220.0f; d += 3.0f) {
                 float rx = e.x + cosA * d, ry = e.y + sinA * d;
-                if (isPointSolid(rx, ry, false)) { ex = rx; ey = ry; break; }
+                if (isWallSolid(rx, ry)) { ex = rx; ey = ry; break; }
                 if (g_game.witchLaserHitCdMs <= 0.0f) {
                     bool hit = false;
                     for (auto& lp : g_game.localPlayers) {

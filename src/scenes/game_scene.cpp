@@ -160,76 +160,231 @@ void updateFloorWeather(float dt) {
     }
 }
 
-void updatePetSingle(ActivePet& pet, float ox, float oy, bool ownerFlipX, float dt) {
+// Pet pathing helpers: same tile/box rules as Phaser's isPetOverFloor and getSkeletonPathWaypoint (hazards always avoided)
+static bool petOverFloor(float x, float y) {
+    if (x < 18.0f || x > g_game.roomWidthPx - 18.0f || y < 18.0f || y > g_game.roomHeightPx - 18.0f) return false;
+    for (const auto& t : g_game.solidWallTiles) {
+        if (std::fabs(x - (t.first * 16.0f + 8.0f)) < 10.0f && std::fabs(y - (t.second * 16.0f + 8.0f)) < 10.0f) return false;
+    }
+    for (const auto& c : g_game.crates) {
+        if (c.alive && std::fabs(x - c.x) < 10.0f && std::fabs(y - c.y) < 10.0f) return false;
+    }
+    if (g_game.currentRoom) {
+        for (const auto& b : g_game.currentRoom->puzzleBlocks) {
+            if (std::fabs(x - (b.tx * 16.0f + 8.0f)) < 10.0f && std::fabs(y - (b.ty * 16.0f + 8.0f)) < 10.0f) return false;
+        }
+    }
+    for (const auto& h : g_game.hazards) {
+        if (std::hypot(x - h.x, y - h.y) < 9.0f) return false;
+    }
+    return true;
+}
+
+static bool petClearLine(float x1, float y1, float x2, float y2) {
+    for (const auto& h : g_game.hazards) {
+        if (std::fabs(x2 - h.x) < 11.0f && std::fabs(y2 - h.y) < 11.0f) return false;
+    }
+    float dist = std::hypot(x2 - x1, y2 - y1);
+    if (dist <= 6.0f) return true;
+    int steps = static_cast<int>(std::ceil(dist / 6.0f));
+    float maxX = static_cast<float>(g_game.roomWidthPx) - 20.0f, maxY = static_cast<float>(g_game.roomHeightPx) - 20.0f;
+    for (int s = 1; s < steps; ++s) {
+        float t = static_cast<float>(s) / steps;
+        float px = x1 + (x2 - x1) * t, py = y1 + (y2 - y1) * t;
+        if (px < 20.0f || px > maxX || py < 20.0f || py > maxY) return false;
+        for (const auto& w : g_game.solidWallTiles) {
+            if (std::fabs(px - (w.first * 16.0f + 8.0f)) < 11.0f && std::fabs(py - (w.second * 16.0f + 8.0f)) < 11.0f) return false;
+        }
+        for (const auto& c : g_game.crates) {
+            if (c.alive && std::fabs(px - c.x) < 11.0f && std::fabs(py - c.y) < 11.0f) return false;
+        }
+        if (g_game.currentRoom) {
+            for (const auto& b : g_game.currentRoom->puzzleBlocks) {
+                if (std::fabs(px - (b.tx * 16.0f + 8.0f)) < 11.0f && std::fabs(py - (b.ty * 16.0f + 8.0f)) < 11.0f) return false;
+            }
+        }
+        for (const auto& h : g_game.hazards) {
+            if (std::fabs(px - h.x) < 11.0f && std::fabs(py - h.y) < 11.0f) return false;
+        }
+    }
+    return true;
+}
+
+static void petPathWaypoint(float fromX, float fromY, float toX, float toY, float& outX, float& outY) {
+    if (petClearLine(fromX, fromY, toX, toY)) { outX = toX; outY = toY; return; }
+    const int cols = std::max(11, static_cast<int>(std::lround(g_game.roomWidthPx / 16.0f)));
+    const int rows = std::max(11, static_cast<int>(std::lround(g_game.roomHeightPx / 16.0f)));
+    std::vector<char> blocked(static_cast<size_t>(cols) * rows, 0);
+    for (int ty = 0; ty < rows; ++ty) {
+        for (int tx = 0; tx < cols; ++tx) {
+            if (tx == 0 || tx == cols - 1 || ty == 0 || ty == rows - 1) blocked[ty * cols + tx] = 1;
+        }
+    }
+    auto mark = [&](float wx, float wy) {
+        int tx = std::max(0, std::min(cols - 1, static_cast<int>(std::floor(wx / 16.0f))));
+        int ty = std::max(0, std::min(rows - 1, static_cast<int>(std::floor(wy / 16.0f))));
+        blocked[ty * cols + tx] = 1;
+    };
+    for (const auto& w : g_game.solidWallTiles) mark(w.first * 16.0f + 8.0f, w.second * 16.0f + 8.0f);
+    for (const auto& c : g_game.crates) if (c.alive) mark(c.x, c.y);
+    if (g_game.currentRoom) {
+        for (const auto& b : g_game.currentRoom->puzzleBlocks) mark(b.tx * 16.0f + 8.0f, b.ty * 16.0f + 8.0f);
+    }
+    for (const auto& h : g_game.hazards) mark(h.x, h.y);
+
+    auto clampi = [](int v, int lo, int hi) { return std::max(lo, std::min(hi, v)); };
+    int sx = clampi(static_cast<int>(std::floor(fromX / 16.0f)), 1, cols - 2);
+    int sy = clampi(static_cast<int>(std::floor(fromY / 16.0f)), 1, rows - 2);
+    int gx = clampi(static_cast<int>(std::floor(toX / 16.0f)), 1, cols - 2);
+    int gy = clampi(static_cast<int>(std::floor(toY / 16.0f)), 1, rows - 2);
+    if (sx == gx && sy == gy) { outX = toX; outY = toY; return; }
+
+    std::vector<int> parent(static_cast<size_t>(cols) * rows, -1);
+    const int startIdx = sy * cols + sx, goalIdx = gy * cols + gx;
+    parent[startIdx] = startIdx;
+    std::vector<int> queue;
+    queue.push_back(startIdx);
+    size_t head = 0;
+    int bestIdx = startIdx;
+    int bestDist = std::abs(sx - gx) + std::abs(sy - gy);
+    static const int dirs[8][2] = { {1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1} };
+    bool found = false;
+    while (head < queue.size()) {
+        int cur = queue[head++];
+        if (cur == goalIdx) { found = true; break; }
+        int cx = cur % cols, cy = cur / cols;
+        for (const auto& d : dirs) {
+            int nx = cx + d[0], ny = cy + d[1];
+            if (nx < 1 || nx > cols - 2 || ny < 1 || ny > rows - 2) continue;
+            int nIdx = ny * cols + nx;
+            if (blocked[nIdx]) continue;
+            if (d[0] != 0 && d[1] != 0 && (blocked[cy * cols + nx] || blocked[ny * cols + cx])) continue;
+            if (parent[nIdx] != -1) continue;
+            parent[nIdx] = cur;
+            queue.push_back(nIdx);
+            int h = std::abs(nx - gx) + std::abs(ny - gy);
+            if (h < bestDist) { bestDist = h; bestIdx = nIdx; }
+        }
+    }
+    int trace = found ? goalIdx : bestIdx;
+    if (trace == startIdx) { outX = fromX; outY = fromY; return; }
+    while (parent[trace] != startIdx && parent[trace] != -1) trace = parent[trace];
+    outX = (trace % cols) * 16.0f + 8.0f;
+    outY = (trace / cols) * 16.0f + 8.0f;
+}
+
+static void petStepToward(ActivePet& pet, float tx, float ty, float speed, float sec, float maxStep) {
+    float a = std::atan2(ty - pet.y, tx - pet.x);
+    float step = std::min(maxStep, speed * sec);
+    pet.x += std::cos(a) * step;
+    pet.y += std::sin(a) * step;
+    if (std::fabs(std::cos(a)) > 0.15f) pet.facingLeft = std::cos(a) < 0.0f;
+}
+
+static std::vector<CarriedSkeleton> collectCarriedSkeletons() {
+    std::vector<CarriedSkeleton> out;
+    for (const auto& sk : g_game.skeletons) {
+        if (!sk.alive || sk.hp <= 0.0f) continue;
+        out.push_back({ sk.uid, sk.staffInstanceId, sk.ownerId, sk.hp, sk.maxHp, sk.formationIndex });
+    }
+    return out;
+}
+
+static void placePet(ActivePet& pet, float ownerX, float ownerY) {
+    pet.x = std::max(22.0f, std::min(std::max(22.0f, static_cast<float>(g_game.roomWidthPx) - 22.0f), ownerX - 14.0f));
+    pet.y = std::max(22.0f, std::min(std::max(22.0f, static_cast<float>(g_game.roomHeightPx) - 22.0f), ownerY + 6.0f));
+    pet.z = (pet.def && pet.def->moveStyle == Data::PetMoveStyle::Float) ? 5.0f : 0.0f;
+    pet.isFlying = false;
+    pet.hopTimerMs = 0.0f;
+}
+
+void updatePetSingle(ActivePet& pet, float ox, float oy, bool ownerFlipX, float dtMs) {
     if (!pet.active || !pet.def) return;
-    const auto* def = pet.def;
-    float behindX = ownerFlipX ? 14.0f : -14.0f;
-    float tx = ox + behindX;
-    float ty = oy + 5.0f;
-    float d = dist2(pet.x, pet.y, tx, ty);
-    // Pets never teleport to a distant owner; they are only placed beside the owner on room entry or respawn.
+    using Style = Data::PetMoveStyle;
+    const float sec = dtMs / 1000.0f;
+    const float time = g_game.elapsedMs;
+    const float roomW = static_cast<float>(g_game.roomWidthPx), roomH = static_cast<float>(g_game.roomHeightPx);
+    const float targetX = std::max(22.0f, std::min(std::max(22.0f, roomW - 22.0f), ox + (ownerFlipX ? 16.0f : -16.0f)));
+    const float targetY = std::max(22.0f, std::min(std::max(22.0f, roomH - 22.0f), oy + 6.0f));
 
-    bool moving = false;
-    float spd = def->speed;
-    float stopDist = (def->moveStyle == Data::PetMoveStyle::Dog || def->moveStyle == Data::PetMoveStyle::Crawl ||
-                      def->moveStyle == Data::PetMoveStyle::Slither) ? 10.0f : 7.0f;
-    if (def->moveStyle == Data::PetMoveStyle::Slither) spd = std::min(spd, 32.0f + d * 1.6f);
-    pet.visualY = 0.0f;
-    if (d > stopDist) {
-        float a = std::atan2(ty - pet.y, tx - pet.x);
-        float step = std::min(d - stopDist * 0.5f, spd * (dt / 1000.0f));
-        float nx = pet.x + std::cos(a) * step;
-        float ny = pet.y + std::sin(a) * step;
-        if (def->moveStyle == Data::PetMoveStyle::Bird || def->moveStyle == Data::PetMoveStyle::Float) {
-            pet.x = nx; pet.y = ny;
-        } else {
-            if (!isPointSolid(nx, pet.y, true)) pet.x = nx;
-            if (!isPointSolid(pet.x, ny, true)) pet.y = ny;
-        }
-        moving = true;
-        pet.facingLeft = std::cos(a) < -0.05f;
-    } else {
-        pet.facingLeft = ownerFlipX;
+    const Style style = pet.def->moveStyle;
+    const bool ground = style == Style::Cat || style == Style::Dog || style == Style::Hop || style == Style::Crawl || style == Style::Slither;
+    float safeX = targetX, safeY = targetY;
+    bool hasSafe = true;
+    if (ground && !petOverFloor(safeX, safeY)) {
+        if (petOverFloor(ox, oy)) { safeX = ox; safeY = oy; }
+        else hasSafe = false;
     }
 
-    pet.animTimerMs += dt;
-    if (def->moveStyle == Data::PetMoveStyle::Bird) {
-        pet.isFlying = moving || d > 12.0f;
-        if (pet.isFlying) {
-            pet.z = 5.0f + std::sin(g_game.elapsedMs * 0.01f) * 1.5f;
-            pet.frame = (static_cast<int>(pet.animTimerMs / 130.0f) % 2) + 1;
+    const float dist = std::hypot(safeX - pet.x, safeY - pet.y);
+    int frame = 0;
+    float visualY = 0.0f;
+
+    if (style == Style::Bird) {
+        bool onFloor = petOverFloor(pet.x, pet.y);
+        bool shouldFly = !onFloor || dist > 26.0f || (pet.isFlying && dist > 9.0f);
+        pet.isFlying = shouldFly;
+        if (shouldFly) {
+            float targetZ = 7.0f + std::sin(time * 0.009f) * 1.6f;
+            pet.z += (targetZ - pet.z) * std::min(1.0f, sec * 10.0f);
+            if (dist > 3.0f) petStepToward(pet, targetX, targetY, std::min(pet.def->speed, 44.0f + dist * 1.7f), sec, dist);
+            pet.animTimerMs += dtMs;
+            frame = (static_cast<int>(pet.animTimerMs / 110.0f) % 2 == 0) ? 1 : 2;
+        } else {
+            pet.z += (0.0f - pet.z) * std::min(1.0f, sec * 12.0f);
+            if (pet.z < 0.3f) pet.z = 0.0f;
+            frame = 0;
+        }
+    } else if (style == Style::Float) {
+        pet.z = 5.0f + std::sin(time * 0.005f + pet.x * 0.05f) * 2.0f;
+        if (dist > 8.0f) petStepToward(pet, targetX, targetY, std::min(pet.def->speed, 34.0f + dist * 1.4f), sec, dist);
+        pet.animTimerMs += dtMs;
+        frame = static_cast<int>(pet.animTimerMs / 220.0f) % 3;
+    } else if (style == Style::Hop) {
+        if (pet.hopTimerMs > 0.0f) {
+            pet.hopTimerMs = std::max(0.0f, pet.hopTimerMs - dtMs);
+            float progress = 1.0f - pet.hopTimerMs / 260.0f;
+            pet.z = std::sin(progress * PI_F) * 6.0f;
+            float wx = pet.x, wy = pet.y;
+            if (hasSafe) petPathWaypoint(pet.x, pet.y, safeX, safeY, wx, wy);
+            float wDist = std::hypot(wx - pet.x, wy - pet.y);
+            if (wDist > 2.0f) petStepToward(pet, wx, wy, pet.def->speed, sec, wDist);
+            frame = progress < 0.75f ? 1 : 2;
         } else {
             pet.z = 0.0f;
-            pet.frame = 0;
-        }
-    } else if (def->moveStyle == Data::PetMoveStyle::Float) {
-        pet.z = 4.0f + std::sin(g_game.elapsedMs * 0.005f) * 2.0f;
-        pet.frame = static_cast<int>(pet.animTimerMs / 240.0f) % 3;
-    } else if (def->moveStyle == Data::PetMoveStyle::Hop) {
-        if (moving) {
-            pet.hopTimerMs += dt;
-            float phase = std::fmod(pet.hopTimerMs, 340.0f) / 340.0f;
-            pet.z = std::sin(phase * PI_F) * 5.0f;
-            pet.frame = (phase < 0.7f) ? 1 : 2;
-        } else {
-            pet.z = 0.0f;
-            pet.frame = 0;
-        }
-    } else if (def->moveStyle == Data::PetMoveStyle::Crawl) {
-        pet.z = 0.0f;
-        pet.frame = moving ? ((static_cast<int>(pet.animTimerMs / 700.0f) % 2) + 1) : 0;
-    } else if (def->moveStyle == Data::PetMoveStyle::Slither) {
-        pet.z = 0.0f;
-        if (moving) {
-            pet.frame = static_cast<int>(pet.animTimerMs / 170.0f) % 3;
-            pet.visualY = std::sin(g_game.elapsedMs * 0.014f) * 1.2f;
-        } else {
-            pet.frame = 0;
+            pet.hopCooldownMs = std::max(0.0f, pet.hopCooldownMs - dtMs);
+            if (dist > 14.0f && pet.hopCooldownMs <= 0.0f) {
+                pet.hopTimerMs = 260.0f;
+                pet.hopCooldownMs = 170.0f;
+            }
+            frame = 0;
         }
     } else {
-        pet.z = 0.0f;
-        pet.frame = moving ? ((static_cast<int>(pet.animTimerMs / 140.0f) % 2) + 1) : 0;
+        if (dist > 10.0f && hasSafe) {
+            float wx, wy;
+            petPathWaypoint(pet.x, pet.y, safeX, safeY, wx, wy);
+            float wDist = std::hypot(wx - pet.x, wy - pet.y);
+            if (wDist > 1.0f) {
+                float spd = style == Style::Crawl ? pet.def->speed : std::min(pet.def->speed, 32.0f + dist * 1.6f);
+                petStepToward(pet, wx, wy, spd, sec, wDist);
+            }
+            float strideMs = style == Style::Cat ? 120.0f : style == Style::Crawl ? 700.0f : style == Style::Slither ? 170.0f : 155.0f;
+            pet.animTimerMs += dtMs;
+            if (style == Style::Slither) {
+                frame = static_cast<int>(pet.animTimerMs / strideMs) % 3;
+                pet.z = 0.0f;
+                visualY = std::sin(time * 0.014f) * 1.2f;
+            } else {
+                frame = (static_cast<int>(pet.animTimerMs / strideMs) % 2 == 0) ? 1 : 2;
+                pet.z = style == Style::Crawl ? 0.0f : std::fabs(std::sin(time * (style == Style::Cat ? 0.016f : 0.012f))) * 1.4f;
+            }
+        } else {
+            pet.z = 0.0f;
+            frame = 0;
+        }
     }
+    pet.frame = frame;
+    pet.visualY = visualY;
 }
 
 void updatePets(float dt) {
@@ -247,10 +402,11 @@ void updatePets(float dt) {
         auto& rp = kv.second;
         if (rp.snap.gx == g_game.currentRoom->gx && rp.snap.gy == g_game.currentRoom->gy && rp.pet.active) {
             // Entering the room or jumping in one update (a respawn) brings the pet along; otherwise it follows normally
-            if (!rp.pet.ownerSeen || dist2(rp.pet.lastOwnerX, rp.pet.lastOwnerY, rp.displayX, rp.displayY) > 64.0f) {
-                rp.pet.x = rp.displayX - 10.0f;
-                rp.pet.y = rp.displayY + 4.0f;
-                rp.pet.z = 0.0f;
+            if (!rp.pet.ownerSeen) {
+                placePet(rp.pet, rp.displayX, rp.displayY);
+            } else if (dist2(rp.pet.lastOwnerX, rp.pet.lastOwnerY, rp.displayX, rp.displayY) > 64.0f) {
+                rp.pet.x = rp.displayX;
+                rp.pet.y = rp.displayY;
             }
             rp.pet.ownerSeen = true;
             rp.pet.lastOwnerX = rp.displayX;
@@ -268,9 +424,8 @@ void spawnOrResetPlayerPet(float x, float y) {
     const auto* def = Data::findPet(pid);
     if (!def) return;
     g_game.playerPet.def = def;
-    g_game.playerPet.x = x - 12.0f;
-    g_game.playerPet.y = y + 4.0f;
     g_game.playerPet.active = true;
+    placePet(g_game.playerPet, x, y);
 }
 
 // Procedural obj_anvil (16x20 sprite from the Phaser PixelArtGenerator; not packed into the Wii atlas)
@@ -1086,6 +1241,45 @@ void setupNetworkingCallbacks() {
         }
     };
 
+    // The room authority's enemy shots (rsync, or wsync when it carries them); entries for another room or our own shots are ignored
+    static auto applySyncedEnemyProjectiles = [](int gx, int gy, const Net::Json& list) {
+        std::set<std::string> projIds;
+        for (const auto& sp : list.items()) {
+            if (sp.get("fromPlayer").asBool(false)) continue;
+            if (sp.get("gx").asInt(gx) != gx || sp.get("gy").asInt(gy) != gy) continue;
+            std::string uid = sp.get("uid").asString("");
+            if (sp.get("ownerId").asString("") == g_net.localPeerId) continue;
+            projIds.insert(uid);
+            ActiveProjectile* found = nullptr;
+            for (auto& pr : g_game.projectiles) if (pr.alive && pr.netSynced && !pr.fromPlayer && pr.uid == uid) { found = &pr; break; }
+            if (!found) {
+                ActiveProjectile pr;
+                pr.uid = uid; pr.fromPlayer = false; pr.netSynced = true;
+                pr.x = static_cast<float>(sp.get("x").asNumber(88.0));
+                pr.y = static_cast<float>(sp.get("y").asNumber(88.0));
+                pr.vx = static_cast<float>(sp.get("vx").asNumber(0.0));
+                pr.vy = static_cast<float>(sp.get("vy").asNumber(0.0));
+                pr.color = static_cast<uint32_t>(sp.get("color").asInt(0xffffff));
+                pr.damage = static_cast<float>(sp.get("damage").asNumber(1.0));
+                pr.burns = sp.get("burns").asBool(false);
+                pr.textureKey = sp.get("textureKey").asString("proj_orb");
+                pr.scale = static_cast<float>(sp.get("scale").asNumber(1.0));
+                pr.targetX = pr.x; pr.targetY = pr.y;
+                g_game.projectiles.push_back(pr);
+                g_audio.playSfx(SfxId::EnemyShoot);
+            } else {
+                found->targetX = static_cast<float>(sp.get("x").asNumber(found->x));
+                found->targetY = static_cast<float>(sp.get("y").asNumber(found->y));
+                found->vx = static_cast<float>(sp.get("vx").asNumber(found->vx));
+                found->vy = static_cast<float>(sp.get("vy").asNumber(found->vy));
+                found->lifeMs = 400.0f;
+            }
+        }
+        for (auto& pr : g_game.projectiles) {
+            if (pr.alive && pr.netSynced && !pr.fromPlayer && !projIds.count(pr.uid)) pr.alive = false;
+        }
+    };
+
     g_net.onWorldSync = [](const Net::Json& sync) {
         if (g_net.mode != Net::Mode::Client) return;
         int lvl = static_cast<int>(sync.get("levelIndex").asInt(g_game.levelIndex));
@@ -1096,6 +1290,7 @@ void setupNetworkingCallbacks() {
             gp.resetRun = false;
             gp.hasCarryPlayer = true;
             gp.carryPlayer = g_game.curPlayer();
+            gp.carrySkeletons = collectCarriedSkeletons();
             gp.carryRunStartMs = g_game.runStartMs;
             gp.carryRoomsCleared = g_game.previousFloorsRoomsCleared;
             g_scenes.goGame(gp);
@@ -1212,6 +1407,9 @@ void setupNetworkingCallbacks() {
             (void)hostGx; (void)hostGy;
         }
         applyAnvilDoorSync();
+
+        if (g_game.currentRoom && hostGx == g_game.currentRoom->gx && hostGy == g_game.currentRoom->gy && sync.has("projectiles"))
+            applySyncedEnemyProjectiles(g_game.currentRoom->gx, g_game.currentRoom->gy, sync.get("projectiles"));
     };
 
     g_net.onRoomSync = [](const Net::Json& sync, const std::string&) {
@@ -1283,40 +1481,7 @@ void setupNetworkingCallbacks() {
                 }
             }
 
-            // Enemy projectiles
-            std::set<std::string> projIds;
-            for (const auto& sp : sync.get("projectiles").items()) {
-                if (sp.get("fromPlayer").asBool(false)) continue;
-                std::string uid = sp.get("uid").asString("");
-                projIds.insert(uid);
-                ActiveProjectile* found = nullptr;
-                for (auto& pr : g_game.projectiles) if (pr.alive && pr.netSynced && !pr.fromPlayer && pr.uid == uid) { found = &pr; break; }
-                if (!found) {
-                    ActiveProjectile pr;
-                    pr.uid = uid; pr.fromPlayer = false; pr.netSynced = true;
-                    pr.x = static_cast<float>(sp.get("x").asNumber(88.0));
-                    pr.y = static_cast<float>(sp.get("y").asNumber(88.0));
-                    pr.vx = static_cast<float>(sp.get("vx").asNumber(0.0));
-                    pr.vy = static_cast<float>(sp.get("vy").asNumber(0.0));
-                    pr.color = static_cast<uint32_t>(sp.get("color").asInt(0xffffff));
-                    pr.damage = static_cast<float>(sp.get("damage").asNumber(1.0));
-                    pr.burns = sp.get("burns").asBool(false);
-                    pr.textureKey = sp.get("textureKey").asString("proj_orb");
-                    pr.scale = static_cast<float>(sp.get("scale").asNumber(1.0));
-                    pr.targetX = pr.x; pr.targetY = pr.y;
-                    g_game.projectiles.push_back(pr);
-                    g_audio.playSfx(SfxId::EnemyShoot);
-                } else {
-                    found->targetX = static_cast<float>(sp.get("x").asNumber(found->x));
-                    found->targetY = static_cast<float>(sp.get("y").asNumber(found->y));
-                    found->vx = static_cast<float>(sp.get("vx").asNumber(found->vx));
-                    found->vy = static_cast<float>(sp.get("vy").asNumber(found->vy));
-                    found->lifeMs = 400.0f;
-                }
-            }
-            for (auto& pr : g_game.projectiles) {
-                if (pr.alive && pr.netSynced && !pr.fromPlayer && !projIds.count(pr.uid)) pr.alive = false;
-            }
+            applySyncedEnemyProjectiles(gx, gy, sync.get("projectiles"));
 
             if (sync.has("fx")) applyNetBossFx(sync.get("fx"));
             if (prevLocked && !r.doorsLocked) g_audio.playSfx(SfxId::Unlock);
@@ -1471,6 +1636,21 @@ bool isPointSolid(float x, float y, bool includeDoors) {
         }
     }
     return false;
+}
+
+// isPointSolid minus crates: these weapon rays pass through crates and only stop at walls, pillars, blocks and room bounds
+bool isWallSolid(float x, float y) {
+    if (!isPointSolid(x, y, false)) return false;
+    bool nearCrate = false;
+    for (const auto& c : g_game.crates)
+        if (c.alive && std::fabs(x - c.x) < 8.0f && std::fabs(y - c.y) < 8.0f) { nearCrate = true; break; }
+    if (!nearCrate) return true;
+    std::vector<size_t> hidden;
+    for (size_t i = 0; i < g_game.crates.size(); ++i)
+        if (g_game.crates[i].alive) { g_game.crates[i].alive = false; hidden.push_back(i); }
+    const bool solid = isPointSolid(x, y, false);
+    for (size_t i : hidden) g_game.crates[i].alive = true;
+    return solid;
 }
 
 void resolveCircleWalls(float& x, float& y, float r, bool includeDoors) {
@@ -1753,6 +1933,7 @@ void tryAdvanceLevel(bool forceSkip) {
     gp.hasCarryPlayer = true;
     gp.carryPlayer = g_game.localPlayers[0].state;
     for (const auto& lp : g_game.localPlayers) gp.carryLocalPlayers.push_back(lp.state);
+    gp.carrySkeletons = collectCarriedSkeletons();
     gp.carryRunStartMs = g_game.runStartMs;
     gp.boughtAnything = g_game.boughtAnything;
     gp.revivedAnyone = g_game.revivedAnyone;
@@ -1848,10 +2029,7 @@ void loadRoom(int gx, int gy, float spawnX, float spawnY, bool isSpectating) {
         sk.x = std::max(24.0f, std::min(static_cast<float>(g_game.roomWidthPx - 24), spawnX + off[0]));
         sk.y = std::max(24.0f, std::min(static_cast<float>(g_game.roomHeightPx - 24), spawnY + off[1]));
     }
-    if (g_game.playerPet.active) {
-        g_game.playerPet.x = spawnX - 12.0f;
-        g_game.playerPet.y = spawnY + 4.0f;
-    }
+    if (g_game.playerPet.active) placePet(g_game.playerPet, spawnX, spawnY);
 
     g_game.doorCooldownMs = 350.0f;
     g_game.blockPushCooldownMs = 0.0f;
@@ -2190,6 +2368,23 @@ void enterGame(const GameStartParams& params) {
     setupNetworkingCallbacks();
     loadRoom(spawnGx, spawnGy, spawnX, spawnY);
 
+    if (!params.resetRun) {
+        static const float skOff[4][2] = { {-12,-8},{12,-8},{-12,8},{12,8} };
+        for (const auto& cs : params.carrySkeletons) {
+            ActiveSkeleton sk;
+            sk.uid = cs.uid;
+            sk.staffInstanceId = cs.staffInstanceId;
+            sk.ownerId = cs.ownerId;
+            sk.hp = cs.hp;
+            sk.maxHp = cs.maxHp;
+            sk.formationIndex = cs.formationIndex;
+            const auto& off = skOff[cs.formationIndex % 4];
+            sk.x = std::max(24.0f, std::min(std::max(24.0f, static_cast<float>(g_game.roomWidthPx) - 24.0f), spawnX + off[0]));
+            sk.y = std::max(24.0f, std::min(std::max(24.0f, static_cast<float>(g_game.roomHeightPx) - 24.0f), spawnY + off[1]));
+            g_game.skeletons.push_back(sk);
+        }
+    }
+
     if (g_game.isTutorial) {
         showToast("Tutorial: Learn the ropes of Glimmerdeep!", 0x66ffd9);
     } else {
@@ -2197,6 +2392,18 @@ void enterGame(const GameStartParams& params) {
         char tb[64];
         std::snprintf(tb, sizeof(tb), "Floor %d: %s", biome.level, biome.name);
         showToast(params.restoreReconnect ? "Reconnected to run!" : tb, params.restoreReconnect ? 0x66ffd9u : 0xf49ac1u);
+    }
+}
+
+// An unlocked doorway only transfers once the player has walked past the middle of the one-tile gap (the arrow),
+// i.e. into the half of the gap that faces away from the room.
+static bool insideDoorTrigger(const DoorZone& d, float px, float py) {
+    if (std::fabs(px - d.x) > d.w * 0.5f || std::fabs(py - d.y) > d.h * 0.5f) return false;
+    switch (d.dir) {
+        case Direction::North: return py <= d.y;
+        case Direction::South: return py >= d.y;
+        case Direction::West:  return px <= d.x;
+        default:               return px >= d.x;
     }
 }
 
@@ -2532,11 +2739,17 @@ void updateGame(float dt) {
             float mx = g_game.currentRoom->isTutorialRoom ? 64.0f : 88.0f;
             if (dist2(actor.state.x, actor.state.y, mx, 76.0f) < 34.0f) actor.promptText = "SHOP";
         }
-        if (actor.promptText.empty() && g_game.currentRoom->type == RoomType::Healing && !hasActorUsedHealing(*g_game.currentRoom, actor.state.id)) {
-            if (dist2(actor.state.x, actor.state.y, 88.0f, 84.0f) < 32.0f) actor.promptText = "HEAL SHRINE";
+        if (actor.promptText.empty() && g_game.currentRoom->type == RoomType::Healing) {
+            if (dist2(actor.state.x, actor.state.y, 88.0f, 84.0f) < 32.0f) {
+                if (!hasActorUsedHealing(*g_game.currentRoom, actor.state.id)) actor.promptText = "HEAL SHRINE";
+                else if (g_localCoopActive) actor.promptText = "[PROHIBITED] Fountain already used";
+            }
         }
-        if (actor.promptText.empty() && g_game.currentRoom->type == RoomType::Event && !hasActorUsedEvent(*g_game.currentRoom, actor.state.id)) {
-            if (dist2(actor.state.x, actor.state.y, 88.0f, 84.0f) < 32.0f) actor.promptText = "INTERACT";
+        if (actor.promptText.empty() && g_game.currentRoom->type == RoomType::Event) {
+            if (dist2(actor.state.x, actor.state.y, 88.0f, 84.0f) < 32.0f) {
+                if (!hasActorUsedEvent(*g_game.currentRoom, actor.state.id)) actor.promptText = "INTERACT";
+                else if (g_localCoopActive) actor.promptText = "[PROHIBITED] Altar already used";
+            }
         }
         if (actor.promptText.empty() && g_game.currentRoom->type == RoomType::Anvil && !g_game.currentRoom->anvilUsed) {
             if (dist2(actor.state.x, actor.state.y, 88.0f, 84.0f) < 32.0f) {
@@ -2704,8 +2917,7 @@ void updateGame(float dt) {
             if (d.isBossGate && !areAllLevel7ChambersCleared()) continue;
             bool entered = false;
             for (const auto& lp : g_game.localPlayers) {
-                if (!lp.state.downed &&
-                    std::fabs(lp.state.x - d.x) <= d.w * 0.5f && std::fabs(lp.state.y - d.y) <= d.h * 0.5f) {
+                if (!lp.state.downed && insideDoorTrigger(d, lp.state.x, lp.state.y)) {
                     entered = true; break;
                 }
             }
@@ -2818,6 +3030,10 @@ void updateGame(float dt) {
                 int pCount = (g_net.mode == Net::Mode::Solo) ? 1 : static_cast<int>(g_net.players.size());
                 float bhp = static_cast<float>(bd->hp) * (1.0f + std::max(0, pCount - 1) * 0.45f);
                 spawnEnemyEntity("boss", bd->id, 184.0f, 184.0f, bhp, bhp, false, true);
+                spawnParticles(184.0f, 184.0f, 0xff8c1a, 24);
+                spawnParticles(184.0f, 184.0f, 0x7e22ce, 20);
+                triggerCameraShake(450.0f, phaserShake(0.018f));
+                g_audio.playSfx(SfxId::Explosion);
                 g_audio.playSfx(SfxId::BossSpawn);
                 g_audio.setMusicTrack(MusicTrack::NyarBoss);
                 g_audio.startBossLaughLoop();
@@ -3586,29 +3802,26 @@ void renderGame() {
         });
     }
 
-    if (g_game.playerPet.active && g_game.playerPet.def) {
-        const auto& pet = g_game.playerPet;
+    auto queuePet = [&queueDraw](const ActivePet& pet) {
         queueDraw(2000.0f, [&pet]() {
-            g_gfx.fillEllipse(pet.x, pet.y + 5.0f, 9.0f * pet.def->scale * 0.5f, 4.0f * pet.def->scale * 0.5f, 0x0b0917, 0.45f);
+            float shadowScale = std::max(0.55f, 1.0f - pet.z * 0.045f);
+            g_gfx.fillEllipse(pet.x, pet.y + 5.0f, 9.0f * pet.def->scale * 0.5f * shadowScale, 4.0f * pet.def->scale * 0.5f * shadowScale, 0x0b0917, 0.45f);
         });
         queueDraw(pet.z > 3.0f ? 5000.0f : pet.y + 4.0f, [&pet]() {
             std::string ptex = std::string("pet_") + pet.def->id;
+            std::string pid = pet.def->id;
+            float alpha = (pid == "phantom_kitty" || pid == "starlight_wisp") ? 0.86f : 1.0f;
             g_gfx.drawSpriteKey(ptex.c_str(), pet.x, pet.y - pet.z + pet.visualY, pet.frame, pet.def->scale, pet.def->scale,
-                                0.0f, 0xffffff, 1.0f, pet.facingLeft);
+                                0.0f, 0xffffff, alpha, pet.facingLeft);
         });
-    }
+    };
+    if (g_game.playerPet.active && g_game.playerPet.def) queuePet(g_game.playerPet);
 
     // Remote Players
     for (const auto& kv : g_game.remotePlayers) {
         const auto& rp = kv.second;
         if (rp.snap.gx != room.gx || rp.snap.gy != room.gy) continue;
-        if (rp.pet.active && rp.pet.def) {
-            queueDraw(rp.pet.z > 3.0f ? 5000.0f : rp.pet.y + 4.0f, [&rp]() {
-                std::string pt = std::string("pet_") + rp.pet.def->id;
-                g_gfx.drawSpriteKey(pt.c_str(), rp.pet.x, rp.pet.y - rp.pet.z + rp.pet.visualY, rp.pet.frame,
-                                    rp.pet.def->scale, rp.pet.def->scale, 0.0f, 0xffffff, 1.0f, rp.pet.facingLeft);
-            });
-        }
+        if (rp.pet.active && rp.pet.def) queuePet(rp.pet);
         if (rp.reviveAnimMs > 0.0f) continue;
         queueDraw(rp.displayY + 6.0f - 0.001f, [&rp]() { drawPlayerCape(rp.cape, rp.snap); });
         if (!rp.snap.downed && rp.snap.paletteId == "flames") {
@@ -3628,6 +3841,7 @@ void renderGame() {
         std::string ptex = "player_" + rp.snap.paletteId;
         g_gfx.drawSpriteKey(ptex.c_str(), rp.displayX, rp.displayY, frame, sc, sc, 0.0f, tint, 1.0f, rp.snap.flipX, 0.5f, 0.5f, BlendMode::Alpha, tm);
         if (!g_save.settings().hideUsernames) {
+            { float tw, th; g_gfx.measureText(rp.snap.name, 8.0f, 0.0f, tw, th); g_gfx.fillRect(rp.displayX - tw * 0.5f - 2.0f, rp.displayY - 14.0f - th * 0.5f - 1.0f, tw + 4.0f, th + 2.0f, 0x000000, 0.18f); }
             g_gfx.drawText(rp.displayX, rp.displayY - 14.0f, rp.snap.name, 8.0f, 0xffe066, 0.5f, 0.5f);
         }
         });
@@ -3685,6 +3899,7 @@ void renderGame() {
         }
         if (g_localCoopActive && !g_save.settings().hideUsernames) {
             static const uint32_t tagCols[4] = { 0x66ffd9, 0xffe066, 0xf49ac1, 0x6ef3ff };
+            { float tw, th; g_gfx.measureText(ps.name, 8.0f, 0.0f, tw, th); g_gfx.fillRect(ps.x - tw * 0.5f - 2.0f, ps.y - 12.0f - th - 1.0f, tw + 4.0f, th + 2.0f, 0x000000, 0.18f); }
             g_gfx.drawText(ps.x, ps.y - 12.0f, ps.name, 8.0f, tagCols[lp.slotIndex % 4], 0.5f, 1.0f);
         }
         });

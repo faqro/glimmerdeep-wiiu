@@ -269,10 +269,22 @@ void renderHudAndOverlays() {
 
             if (!ps.downed && !lp.promptText.empty() && g_save.settings().showControlHints) {
                 float py = (i < 2) ? (ay + 62.0f) : (ay - 6.0f);
-                g_gfx.fillRect(ax + 3.0f, py - 4.5f, 96.0f, 9.0f, 0x100d24, 0.88f);
-                g_gfx.strokeRect(ax + 3.0f, py - 4.5f, 96.0f, 9.0f, 1.0f, 0x5d4e9e);
-                g_gfx.drawSpriteKey(InputManager::iconForAction(lp.scheme, GameAction::Interact), ax + 12.0f, py, 0, 0.55f, 0.55f);
-                g_gfx.drawText(ax + 20.0f, py, lp.promptText, 4.5f, 0xffe066, 0.0f, 0.5f, 76.0f);
+                static const std::string PROHIBITED_TAG = "[PROHIBITED] ";
+                const bool prohibited = lp.promptText.compare(0, PROHIBITED_TAG.size(), PROHIBITED_TAG) == 0;
+                std::string label = prohibited ? lp.promptText.substr(PROHIBITED_TAG.size()) : lp.promptText;
+                if (label.size() > 24) label = label.substr(0, 23) + ".";
+                const char* iconKey = prohibited ? "icon_prohibited" : InputManager::iconForAction(lp.scheme, GameAction::Interact);
+                const float iconScale = prohibited ? 0.5f : 0.55f;
+                const float iconW = 11.0f * iconScale, gap = 2.0f;
+                float tw = 0.0f, th = 0.0f;
+                g_gfx.measureText(label, 4.5f, 1000.0f, tw, th);
+                const float totalW = iconW + gap + tw;
+                const float leftX = std::round(ax + 51.0f - totalW * 0.5f);
+                const float bgW = std::max(28.0f, totalW + 6.0f);
+                g_gfx.fillRect(ax + 51.0f - bgW * 0.5f, py - 4.5f, bgW, 9.0f, 0x100d24, 0.88f);
+                g_gfx.strokeRect(ax + 51.0f - bgW * 0.5f, py - 4.5f, bgW, 9.0f, 1.0f, 0x5d4e9e);
+                g_gfx.drawSpriteKey(iconKey, std::round(leftX + iconW * 0.5f), py, 0, iconScale, iconScale);
+                g_gfx.drawText(std::round(leftX + iconW + gap), py, label, 4.5f, prohibited ? 0xff5d8fu : 0xffe066u, 0.0f, 0.5f, 1000.0f);
             }
         }
 
@@ -391,9 +403,15 @@ void renderHudAndOverlays() {
 
         // Bottom prompt pill
         if (!actor.promptText.empty() && !ps.downed && g_save.settings().showControlHints) {
-            g_gfx.fillRect(cx - 58.0f, 247.0f, 116.0f, 14.0f, 0x100d24, 0.85f);
-            g_gfx.drawSpriteKey(InputManager::iconForAction(actor.scheme, GameAction::Interact), cx - 44.0f, 254.0f, 0, 0.95f, 0.95f);
-            g_gfx.drawText(cx - 32.0f, 254.0f, actor.promptText, 8.0f, 0xffffff, 0.0f, 0.5f);
+            const float iconW = 11.0f * 0.95f, gap = 4.0f;
+            float tw = 0.0f, th = 0.0f;
+            g_gfx.measureText(actor.promptText, 8.0f, 1000.0f, tw, th);
+            const float totalW = iconW + gap + tw;
+            const float leftX = std::round(cx - totalW * 0.5f);
+            const float bgW = totalW + 12.0f, bgH = std::max(14.0f, th + 6.0f);
+            g_gfx.fillRect(cx - bgW * 0.5f, 254.0f - bgH * 0.5f, bgW, bgH, 0x100d24, 0.85f);
+            g_gfx.drawSpriteKey(InputManager::iconForAction(actor.scheme, GameAction::Interact), std::round(leftX + iconW * 0.5f), 254.0f, 0, 0.95f, 0.95f);
+            g_gfx.drawText(std::round(leftX + iconW + gap), 254.0f, actor.promptText, 8.0f, 0xffffff, 0.0f, 0.5f, 1000.0f);
         }
     }
 
