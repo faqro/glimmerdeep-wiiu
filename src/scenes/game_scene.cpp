@@ -1,4 +1,9 @@
 #include "scenes/game_internal.hpp"
+#include "gfx/time_warp_vignette.hpp"
+#include "scenes/spawn_platform.hpp"
+#include "scenes/deco_props.hpp"
+#include "scenes/stone_props.hpp"
+#include "scenes/merchant_sprites.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -488,6 +493,19 @@ bool tryOpenAdjacentSecretWall(float x, float y) {
     return true;
 }
 
+bool startPlatformActive(const RoomData& r) {
+    if (r.type != RoomType::Start || r.isTestRoom || r.isTutorialRoom) return false;
+    // Floor 7: the platform and shrine sit at the left end of the hallway, where the player spawns
+    return (g_game.levelIndex >= 1 && g_game.levelIndex <= 5) || (g_game.levelIndex == 6 && !r.hallwayDoors.empty());
+}
+
+// Healing shrine position; the start platform's top-face centre is 4px below it
+static void healingShrinePos(const RoomData& r, float& sx, float& sy) {
+    if (r.isTutorialRoom && r.tutorialStep == 2) { sx = 116.0f; sy = 108.0f; }
+    else if (g_game.levelIndex == 6 && startPlatformActive(r)) { sx = 64.0f; sy = 68.0f; }
+    else { sx = 88.0f; sy = 84.0f; }
+}
+
 bool hasActorUsedHealing(const RoomData& r, const std::string& id) {
     if (g_localCoopActive) {
         if (r.healingUsed) return true;
@@ -660,9 +678,9 @@ void handleInteract(LocalPlayerActor& actor) {
     }
 
     // 3. Healing Shrine
-    if ((r.type == RoomType::Healing || (r.isTutorialRoom && r.tutorialStep == 2)) && !hasActorUsedHealing(r, actor.state.id)) {
-        float sx = (r.isTutorialRoom && r.tutorialStep == 2) ? 116.0f : 88.0f;
-        float sy = (r.isTutorialRoom && r.tutorialStep == 2) ? 108.0f : 84.0f;
+    if ((r.type == RoomType::Healing || (r.isTutorialRoom && r.tutorialStep == 2) || startPlatformActive(r)) && !hasActorUsedHealing(r, actor.state.id)) {
+        float sx, sy;
+        healingShrinePos(r, sx, sy);
         if (dist2(px, py, sx, sy) < 32.0f) {
             markActorUsedHealing(r, actor.state.id);
             int heal = (g_game.floor.modifier == LevelModifierId::LunarBloom) ? 6 : 4;
@@ -888,8 +906,9 @@ void handleInteract(LocalPlayerActor& actor) {
     }
 
     // 11. Wandering Eye secret wall
-    int eyeSlot = Inventory::hasArtifact(actor.state.inventory, "wandering_eye");
-    if (eyeSlot != -1 && isNearClosedSecretWall(px, py)) {
+    int eyeSlot = actor.state.activeSlot;
+    if (actor.state.inventory[eyeSlot].valid && actor.state.inventory[eyeSlot].id == "wandering_eye" &&
+        isNearClosedSecretWall(px, py)) {
         if (tryOpenAdjacentSecretWall(px, py)) {
             if (Inventory::consumeUse(actor.state.inventory, eyeSlot, 1)) {
                 g_audio.playSfx(SfxId::BreakItem);
@@ -1582,8 +1601,10 @@ void spawnParticles(float x, float y, uint32_t color, int count) {
     }
 }
 
-void spawnFireParticles(float x, float y, int count) {
-    static const uint32_t cols[4] = { 0xff4500, 0xff6b35, 0xff9f1c, 0xffe066 };
+void spawnFireParticles(float x, float y, int count, bool acid) {
+    static const uint32_t fireCols[4] = { 0xff4500, 0xff6b35, 0xff9f1c, 0xffe066 };
+    static const uint32_t acidCols[4] = { 0x65a30d, 0x84cc16, 0xa6ff4d, 0xd9f99d };
+    const uint32_t* cols = acid ? acidCols : fireCols;
     int n = g_save.settings().particlesReduced ? std::max(1, count / 2) : count;
     for (int i = 0; i < n; ++i) {
         TransientFx fx;
@@ -1945,7 +1966,20 @@ void tryAdvanceLevel(bool forceSkip) {
     g_scenes.goGame(gp);
 }
 
+static bool g_pendingInitialSpawn = false;
+
+// First room of a floor: 1 player centred, 2+ above/below then left/right
+static void initialSpawnOffset(int slot, int count, float& dx, float& dy) {
+    static const float offsets[4][2] = { {0, -10}, {0, 10}, {-10, 0}, {10, 0} };
+    dx = dy = 0.0f;
+    if (count <= 1) return;
+    const int s = std::max(0, std::min(slot, 3));
+    dx = offsets[s][0]; dy = offsets[s][1];
+}
+
 void loadRoom(int gx, int gy, float spawnX, float spawnY, bool isSpectating) {
+    const bool isInitialSpawn = g_pendingInitialSpawn;
+    g_pendingInitialSpawn = false;
     if (g_game.currentRoom && !g_game.enemies.empty() && isRoomAuthority()) {
         for (const auto& ae : g_game.enemies) {
             for (auto& re : g_game.currentRoom->enemies) {
@@ -2008,6 +2042,7 @@ void loadRoom(int gx, int gy, float spawnX, float spawnY, bool isSpectating) {
             if (lp.state.downed) continue;
             float ox = (g_game.localPlayers.size() > 1) ? sp[i % 4][0] : 0.0f;
             float oy = (g_game.localPlayers.size() > 1) ? sp[i % 4][1] : 0.0f;
+            if (isInitialSpawn) initialSpawnOffset(static_cast<int>(i), static_cast<int>(g_game.localPlayers.size()), ox, oy);
             lp.state.gx = gx; lp.state.gy = gy;
             lp.state.x = std::max(22.0f, std::min(static_cast<float>(g_game.roomWidthPx - 22), spawnX + ox));
             lp.state.y = std::max(22.0f, std::min(static_cast<float>(g_game.roomHeightPx - 22), spawnY + oy));
@@ -2016,8 +2051,19 @@ void loadRoom(int gx, int gy, float spawnX, float spawnY, bool isSpectating) {
         }
     } else if (!isSpectating) {
         auto& ps = g_game.curPlayer();
+        float ox = 0.0f, oy = 0.0f;
+        if (isInitialSpawn && g_net.mode != Net::Mode::Solo) {
+            std::vector<const Net::LobbyPlayer*> ordered;
+            for (const auto& p : g_net.players) ordered.push_back(&p);
+            std::sort(ordered.begin(), ordered.end(), [](const Net::LobbyPlayer* a, const Net::LobbyPlayer* b) {
+                return a->joinedAt != b->joinedAt ? a->joinedAt < b->joinedAt : a->peerId < b->peerId;
+            });
+            int slot = 0;
+            for (size_t i = 0; i < ordered.size(); ++i) if (ordered[i]->peerId == g_net.localPeerId) { slot = static_cast<int>(i); break; }
+            initialSpawnOffset(slot, static_cast<int>(ordered.size()), ox, oy);
+        }
         ps.gx = gx; ps.gy = gy;
-        ps.x = spawnX; ps.y = spawnY;
+        ps.x = spawnX + ox; ps.y = spawnY + oy;
         ps.vx = ps.vy = 0.0f;
     }
 
@@ -2294,7 +2340,7 @@ void enterGame(const GameStartParams& params) {
 
     int spawnGx = params.restoreReconnect ? params.carryPlayer.gx : 0;
     int spawnGy = params.restoreReconnect ? params.carryPlayer.gy : (g_game.levelIndex == 6 ? 1 : 2);
-    float spawnX = params.restoreReconnect ? params.carryPlayer.x : (g_game.isTestRoom ? 168.0f : (g_game.levelIndex == 6 ? 36.0f : 88.0f));
+    float spawnX = params.restoreReconnect ? params.carryPlayer.x : (g_game.isTestRoom ? 168.0f : (g_game.levelIndex == 6 ? 64.0f : 88.0f));
     float spawnY = params.restoreReconnect ? params.carryPlayer.y : (g_game.isTestRoom ? 408.0f : (g_game.levelIndex == 6 ? 72.0f : 88.0f));
 
     auto makeStarterInv = [&](bool secret, bool tester) {
@@ -2366,6 +2412,7 @@ void enterGame(const GameStartParams& params) {
 
     spawnOrResetPlayerPet(spawnX, spawnY);
     setupNetworkingCallbacks();
+    g_pendingInitialSpawn = !params.restoreReconnect;
     loadRoom(spawnGx, spawnGy, spawnX, spawnY);
 
     if (!params.resetRun) {
@@ -2510,8 +2557,9 @@ void updateGame(float dt) {
         actor.statusTickMs += dt;
         if (actor.statusTickMs >= 1000.0f) {
             actor.statusTickMs = 0.0f;
-            if (StatusEffects::has(actor.state.statusEffects, StatusEffectId::Burning)) {
-                spawnFireParticles(actor.state.x, actor.state.y, 3);
+            const bool acidBurn = StatusEffects::has(actor.state.statusEffects, StatusEffectId::AcidBurning);
+            if (acidBurn || StatusEffects::has(actor.state.statusEffects, StatusEffectId::Burning)) {
+                spawnFireParticles(actor.state.x, actor.state.y, 3, acidBurn);
                 damagePlayer(actor, 1, true);
             }
             if (StatusEffects::has(actor.state.statusEffects, StatusEffectId::Poisoned)) {
@@ -2739,8 +2787,10 @@ void updateGame(float dt) {
             float mx = g_game.currentRoom->isTutorialRoom ? 64.0f : 88.0f;
             if (dist2(actor.state.x, actor.state.y, mx, 76.0f) < 34.0f) actor.promptText = "SHOP";
         }
-        if (actor.promptText.empty() && g_game.currentRoom->type == RoomType::Healing) {
-            if (dist2(actor.state.x, actor.state.y, 88.0f, 84.0f) < 32.0f) {
+        if (actor.promptText.empty() && (g_game.currentRoom->type == RoomType::Healing || startPlatformActive(*g_game.currentRoom))) {
+            float shx, shy;
+            healingShrinePos(*g_game.currentRoom, shx, shy);
+            if (dist2(actor.state.x, actor.state.y, shx, shy) < 32.0f) {
                 if (!hasActorUsedHealing(*g_game.currentRoom, actor.state.id)) actor.promptText = "HEAL SHRINE";
                 else if (g_localCoopActive) actor.promptText = "[PROHIBITED] Fountain already used";
             }
@@ -3059,17 +3109,23 @@ void updateGame(float dt) {
     updateSummonedSkeletons(dt);
     updateGrapples(dt);
     updatePets(dt);
+    g_game.timeWarpMs = std::max(0.0f, g_game.timeWarpMs - dt);
+    g_game.timeWarpFade = stepTimeWarpFade(g_game.timeWarpFade, g_game.timeWarpMs > 0.0f, dt);
+    g_game.timeWarpClockMs += dt;
+    // Pocket Watch: ambient and visual effects also run at quarter rate (UI, toasts, audio and the player stay real-time)
+    const float vdt = g_game.timeWarpMs > 0.0f ? dt * 0.25f : dt;
+    g_game.visualMs += vdt;
     updateEnemies(dt);
     updateProjectiles(dt);
-    updateSlimeSplatters(dt);
-    updateCometTrail(dt);
-    updateFxList(dt);
-    updateScriptFx(dt);
-    updateFloorWeather(dt);
-    updateCapes(dt);
+    updateSlimeSplatters(vdt);
+    updateCometTrail(vdt);
+    updateFxList(vdt);
+    updateScriptFx(vdt);
+    updateFloorWeather(vdt);
+    updateCapes(vdt);
 
     for (auto& f : g_game.fireflies) {
-        float sec = dt / 1000.0f;
+        float sec = vdt / 1000.0f;
         float maxX = std::max(24.0f, g_game.roomWidthPx - 20.0f), maxY = std::max(24.0f, g_game.roomHeightPx - 20.0f);
         f.phase += sec * 3.0f;
         f.x += f.vx * sec;
@@ -3335,7 +3391,7 @@ static bool findWanderingEyeGoal(int gx, int gy, EyeGoal& out) {
 
 // Soft purple glowing trail on the floor from each Wandering Eye holder towards the exit (or cracked wall) of the route
 static void drawWanderingEyeTrailFrom(float sx, float sy, int gx, int gy) {
-    const float now = g_game.elapsedMs;
+    const float now = g_game.visualMs;
     const float w = static_cast<float>(g_game.roomWidthPx), h = static_cast<float>(g_game.roomHeightPx);
     {
         EyeGoal goal;
@@ -3432,6 +3488,12 @@ void renderGame() {
         }
     }
 
+    if (startPlatformActive(room)) {
+        float shx, shy;
+        healingShrinePos(room, shx, shy);
+        drawSpawnPlatform(biome, g_game.levelIndex, shx, shy + 4.0f);
+    }
+
     // 2. Doors (unlocked yellow arrows) & locked iron bars
     for (const auto& d : g_game.doorZones) {
         bool closed = room.doorsLocked || (d.isBossGate && !areAllLevel7ChambersCleared());
@@ -3454,13 +3516,13 @@ void renderGame() {
     }
 
     // 3. Hazards (animated lava/acid) & Spikes & Slime splatters & Comet trail
-    int lavaFrame = (static_cast<int>(g_game.elapsedMs / 360.0f) % 2);
+    int lavaFrame = (static_cast<int>(g_game.visualMs / 360.0f) % 2);
     for (const auto& h : g_game.hazards) {
         const char* tkey = isAcidLavaFloor()
             ? (lavaFrame ? "tile_acid_1" : "tile_acid_0")
             : (lavaFrame ? "tile_lava_1" : "tile_lava_0");
         g_gfx.drawSpriteKey(tkey, h.x, h.y);
-        float ga = 0.22f + 0.1f * std::sin(g_game.elapsedMs * 0.004f + h.phase);
+        float ga = 0.22f + 0.1f * std::sin(g_game.visualMs * 0.004f + h.phase);
         g_gfx.drawSprite(Assets::TexId::glow_soft, h.x, h.y, 0, 0.95f, 0.95f, 0.0f,
                          isAcidLavaFloor() ? 0x66ff33u : 0xff6b1au, ga, false, 0.5f, 0.5f, BlendMode::Additive);
     }
@@ -3646,8 +3708,11 @@ void renderGame() {
                 g_gfx.fillRect(x0 + 3.0f, y0 + 11.0f, 2.0f, 2.0f, 0xd1d5db);
                 g_gfx.fillRect(x0 + 11.0f, y0 + 11.0f, 2.0f, 2.0f, 0xd1d5db);
             } else if (isSecret) {
-                g_gfx.fillRect(x0 + 6.0f, y0 + 4.0f, 2.0f, 8.0f, biome.accent, 0.7f);
-                g_gfx.fillRect(x0 + 8.0f, y0 + 6.0f, 3.0f, 2.0f, biome.accent, 0.7f);
+                static const int8_t crackPts[][2] = {{8,0},{8,1},{8,2},{7,3},{8,3},{7,4},{8,4},{8,5},{9,5},{8,6},{9,6},{9,7},{10,7},{9,8},{8,9},{9,9},{7,10},{8,10},{7,11},{6,12},{7,12},{6,13},{5,14},{5,15},{6,4},{5,5},{4,5},{3,6},{2,6},{1,7},{0,7},{11,8},{12,8},{13,9},{14,10},{15,10},{6,10},{5,11},{4,11},{3,12},{2,13},{1,13},{10,5},{11,4},{12,4},{13,3},{14,3}};
+                static const int8_t rubblePts[][2] = {{6,2},{10,12},{12,6},{3,9},{11,11},{5,3}};
+                for (const auto& rp : rubblePts) g_gfx.fillRect(x0 + rp[0], y0 + rp[1], 1.0f, 1.0f, 0xe5e7eb, 0.45f);
+                for (const auto& cp : crackPts) g_gfx.fillRect(x0 + (cp[0] < 15 ? cp[0] + 1 : 15), y0 + cp[1], 1.0f, 1.0f, biome.accent, 0.6f);
+                for (const auto& cp : crackPts) g_gfx.fillRect(x0 + cp[0], y0 + cp[1], 1.0f, 1.0f, 0x0b0917, 0.9f);
             }
         }
       });
@@ -3727,20 +3792,24 @@ void renderGame() {
 
     // Special objects (depth 6)
     if (room.type == RoomType::Merchant) {
-        queueDraw(0.0f, [&]() { g_gfx.drawSprite(Assets::TexId::obj_merchant, room.isTutorialRoom ? 64.0f : 88.0f, 76.0f); });
+        queueDraw(0.0f, [&]() {
+            const float mx = room.isTutorialRoom ? 64.0f : 88.0f;
+            if (clampMerchantId(room.merchantId) == 0) g_gfx.drawSprite(Assets::TexId::obj_merchant, mx, 76.0f);
+            else drawMerchantVariant(g_gfx, room.merchantId, mx, 76.0f);
+        });
     }
-    if (room.type == RoomType::Healing || (room.isTutorialRoom && room.tutorialStep == 2)) {
+    if (room.type == RoomType::Healing || (room.isTutorialRoom && room.tutorialStep == 2) || startPlatformActive(room)) {
       queueDraw(0.0f, [&]() {
-        float sx0 = (room.isTutorialRoom && room.tutorialStep == 2) ? 116.0f : 88.0f;
-        float sy0 = (room.isTutorialRoom && room.tutorialStep == 2) ? 108.0f : 84.0f;
-        g_gfx.drawSprite(Assets::TexId::obj_shrine, sx0, sy0, 0, 1.0f, 1.0f, 0.0f, 0xffffff,
-                         hasActorUsedHealing(room, g_game.curPlayer().id) ? 0.45f : 1.0f);
+        float sx0, sy0;
+        healingShrinePos(room, sx0, sy0);
+        drawStoneSprite(false, g_game.levelIndex, sx0, sy0,
+                        hasActorUsedHealing(room, g_game.curPlayer().id) ? 0.45f : 1.0f);
       });
     }
     if (room.type == RoomType::Event) {
         queueDraw(0.0f, [&]() {
-            g_gfx.drawSprite(Assets::TexId::obj_altar, 88.0f, 84.0f, 0, 1.0f, 1.0f, 0.0f, 0xffffff,
-                             hasActorUsedEvent(room, g_game.curPlayer().id) ? 0.45f : 1.0f);
+            drawStoneSprite(true, g_game.levelIndex, 88.0f, 84.0f,
+                            hasActorUsedEvent(room, g_game.curPlayer().id) ? 0.45f : 1.0f);
         });
     }
     if (room.type == RoomType::Anvil) {
@@ -3752,7 +3821,7 @@ void renderGame() {
             g_gfx.drawSprite(Assets::TexId::glow_soft, cx, cy, 0, 1.8f, 1.8f, 0.0f, 0x66ffd9, 0.4f, false, 0.5f, 0.5f, BlendMode::Additive);
         });
         queueDraw(-1000.0f, [cx, cy]() {
-            g_gfx.drawSprite(Assets::TexId::obj_portal, cx, cy, 0, 1.0f, 1.0f, g_game.elapsedMs * 0.0015f);
+            g_gfx.drawSprite(Assets::TexId::obj_portal, cx, cy, 0, 1.0f, 1.0f, g_game.visualMs * 0.0015f);
         });
     }
 
@@ -3763,6 +3832,7 @@ void renderGame() {
             if (g_game.levelIndex == 6 && !pr.isLantern) continue;
             float px = pr.tx * 16.0f + 8.0f, py = pr.ty * 16.0f + 8.0f;
             queueDraw(-2000.0f, [px, py, lantern = pr.isLantern]() {
+                if (!lantern && g_game.levelIndex >= 1 && g_game.levelIndex <= 5) { drawDecoProp(g_game.levelIndex, px, py); return; }
                 g_gfx.drawSprite(lantern ? Assets::TexId::prop_lantern : Assets::TexId::prop_mushroom, px, py);
             });
             propGlows.emplace_back(px, py,
@@ -3837,6 +3907,7 @@ void renderGame() {
         TintMode tm = TintMode::Multiply;
         if (rp.hitFlashMs > 0.0f) { tint = 0xffffff; tm = TintMode::Fill; }
         else if (!rp.snap.downed && StatusEffects::has(rp.snap.statusEffects, StatusEffectId::Sluggish)) tint = 0x55ff88;
+        else if (!rp.snap.downed && StatusEffects::has(rp.snap.statusEffects, StatusEffectId::AcidBurning)) tint = 0xc3f58a;
         else if (!rp.snap.downed && StatusEffects::has(rp.snap.statusEffects, StatusEffectId::Burning)) tint = 0xffbe85;
         std::string ptex = "player_" + rp.snap.paletteId;
         g_gfx.drawSpriteKey(ptex.c_str(), rp.displayX, rp.displayY, frame, sc, sc, 0.0f, tint, 1.0f, rp.snap.flipX, 0.5f, 0.5f, BlendMode::Alpha, tm);
@@ -3870,6 +3941,7 @@ void renderGame() {
         uint32_t tint = 0xffffff;
         TintMode tm = TintMode::Multiply;
         if (lp.hitFlashMs > 0.0f) { tint = 0xffffff; tm = TintMode::Fill; }
+        else if (!ps.downed && StatusEffects::has(ps.statusEffects, StatusEffectId::AcidBurning)) tint = 0xc3f58a;
         else if (!ps.downed && StatusEffects::has(ps.statusEffects, StatusEffectId::Burning)) tint = 0xffbe85;
         else if (lp.windSlowMs > 0.0f) tint = 0x7dd3fc;
         else if (!ps.downed && StatusEffects::has(ps.statusEffects, StatusEffectId::Sluggish)) tint = 0x55ff88;

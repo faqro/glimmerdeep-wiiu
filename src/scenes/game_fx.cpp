@@ -189,13 +189,13 @@ void fxCrescentSwipe(const std::string& ownerId, float ox, float oy, float angle
     const bool isScythe = (tex == "fx_vine_scythe");
     const bool isGreat = (tex == "item_astral_greatsword");
     const float scale = isGreat ? 2.2f : isScythe ? 1.58f : 1.15f;
-    const float radial = isGreat ? 12.0f : isScythe ? 9.0f : 6.0f;
-    const float innerR = isGreat ? 42.0f : isScythe ? 30.0f : 20.0f;
-    const float outerR = isGreat ? 46.0f : isScythe ? 33.0f : 22.0f;
+    const float radial = isGreat ? 12.0f : isScythe ? 12.0f : 6.0f;
+    const float innerR = isGreat ? 42.0f : isScythe ? 34.0f : 20.0f;
+    const float outerR = isGreat ? 46.0f : isScythe ? 37.0f : 22.0f;
     const float rotOff = isScythe ? PI_F / 2.0f : PI_F / 4.0f;
     const float swipeMs = isGreat ? 145.0f : 105.0f;
     const float startA = angle - PI_F / 8.0f, endA = angle + PI_F / 8.0f;
-    const float ox0 = isScythe ? 0.38f : 0.25f, oy0 = isScythe ? 0.92f : 0.75f;
+    const float ox0 = isScythe ? 6.5f / 16.0f : 0.25f, oy0 = isScythe ? 15.0f / 16.0f : 0.75f;
     fxSpawn(0.0f, swipeMs + 75.0f, 1, [=](float t) {
         float px = ox, py = oy;
         ownerPosition(ownerId, px, py);
@@ -586,7 +586,7 @@ void drawPlayerCape(const CapeRig& rig, const PlayerStateSnapshot& ps) {
     const Data::CapeSet* set = Data::capeStyleFor(ps.paletteId);
     if (!set || ps.downed) return;
     const float s = std::max(0.5f, capeScaleOf(ps));
-    const float sway = std::sin(g_game.elapsedMs * 0.006f) * 0.5f * s;
+    const float sway = std::sin(g_game.visualMs * 0.006f) * 0.5f * s;
 
     // Trails are drawn in order, so later ones (hair) sit over earlier ones (cape)
     for (int t = 0; t < set->count; ++t) {
@@ -636,7 +636,7 @@ void flameTongue(float x, float baseY, float h, float widthScale, const uint32_t
 void drawPlayerFlames(const PlayerStateSnapshot& ps, float x, float y, bool front) {
     if (ps.downed || ps.paletteId != "flames") return;
     const float s = std::max(0.5f, capeScaleOf(ps));
-    const float t = g_game.elapsedMs;
+    const float t = g_game.visualMs;
 
     if (!front) {
         static constexpr float TONGUE_X[9] = { -8, -6, -4, -2, 0, 2, 4, 6, 8 };

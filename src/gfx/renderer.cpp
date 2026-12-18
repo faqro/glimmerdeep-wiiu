@@ -1,5 +1,6 @@
 #include "gfx/renderer.hpp"
 #include "core/save.hpp"
+#include "gfx/pocket_watch_icon.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -1019,6 +1020,8 @@ void Renderer::drawSpriteKey(
     Assets::TexId id = Assets::findTexId(key);
     if (id != Assets::TexId::COUNT) {
         drawSprite(id, x, y, frame, scaleX, scaleY, rotationRad, tintRgb, alpha, flipX, originX, originY, blend, tintMode, cropTopFrac);
+    } else if (isPocketWatchIconKey(key)) {
+        drawPocketWatchIcon(*this, x, y, scaleX, scaleY, alpha, originX, originY);
     }
 }
 

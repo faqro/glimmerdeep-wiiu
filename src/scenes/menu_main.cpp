@@ -9,6 +9,7 @@
 #include "data/pets.hpp"
 #include "data/weapons.hpp"
 #include "gfx/renderer.hpp"
+#include "gfx/pocket_watch_icon.hpp"
 #include "net/net.hpp"
 #include "scenes/virtual_keyboard.hpp"
 #include <algorithm>
@@ -316,7 +317,7 @@ void renderMenu() {
         g_gfx.drawText(ox + 180.0f, 246.0f, "Stick / D-Pad: Navigate | A: Select | B: Back",
                        8.0f, 0x7e71b8, 0.5f, 0.5f, 336.0f);
     }
-    g_gfx.drawText(g_gfx.isWidescreen() ? (vw - 6.0f) : 354.0f, 265.0f, "v1.10.3", 8.0f, 0x6c5bb3, 1.0f, 1.0f);
+    g_gfx.drawText(g_gfx.isWidescreen() ? (vw - 6.0f) : 354.0f, 265.0f, "v1.11.0", 8.0f, 0x6c5bb3, 1.0f, 1.0f);
 
     if (s_joinModalOpen) {
         g_gfx.fillRect(0.0f, 0.0f, vw, 270.0f, 0x0b0917, 0.78f);
@@ -818,6 +819,8 @@ void renderJournal() {
             float sc = (maxD > 20.0f) ? (20.0f / maxD) : 1.0f;
             g_gfx.drawSprite(tid, cx - 62.0f, cy, 0, sc, sc, 0.0f,
                              e.discovered ? 0xffffffu : 0x0b0917u, e.discovered ? 1.0f : 0.85f);
+        } else if (isPocketWatchIconKey(e.spriteKey.c_str())) {
+            drawPocketWatchIcon(g_gfx, cx - 62.0f, cy, 1.0f, 1.0f, e.discovered ? 1.0f : 0.85f, 0.5f, 0.5f, e.discovered ? -1 : 0x0b0917);
         }
         uint32_t lcol = e.hasRarity ? rarityDisplayColor(e.rarity, s_jAnimMs)
                                     : (e.discovered ? (sel ? 0xffe066u : 0xffffffu) : 0x6c5bb3u);
@@ -835,6 +838,8 @@ void renderJournal() {
             float sc = (maxD > 24.0f) ? (24.0f / maxD) : 1.0f;
             g_gfx.drawSprite(tid, ox + 30.0f, 212.0f, 0, sc, sc, 0.0f,
                              e.discovered ? 0xffffffu : 0x0b0917u, e.discovered ? 1.0f : 0.85f);
+        } else if (isPocketWatchIconKey(e.spriteKey.c_str())) {
+            drawPocketWatchIcon(g_gfx, ox + 30.0f, 212.0f, 1.0f, 1.0f, e.discovered ? 1.0f : 0.85f, 0.5f, 0.5f, e.discovered ? -1 : 0x0b0917);
         }
         uint32_t tcol = e.hasRarity ? rarityDisplayColor(e.rarity, s_jAnimMs) : (e.discovered ? 0xffe066u : 0x6c5bb3u);
         g_gfx.drawText(ox + 50.0f, 204.0f, e.discovered ? e.name : "???", 8.0f, tcol, 0.0f, 0.5f, 290.0f);

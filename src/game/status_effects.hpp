@@ -14,7 +14,13 @@ inline bool has(const std::vector<ActiveStatusEffect>& effects, StatusEffectId i
 }
 
 inline void add(std::vector<ActiveStatusEffect>& effects, StatusEffectId id, float durationMs) {
-    if (id == StatusEffectId::Burning && has(effects, StatusEffectId::Giant)) return;
+    const bool isBurn = id == StatusEffectId::Burning || id == StatusEffectId::AcidBurning;
+    if (isBurn && has(effects, StatusEffectId::Giant)) return;
+    // Fire and acid burns are mutually exclusive: the most recent one replaces the other
+    if (isBurn) {
+        const StatusEffectId other = id == StatusEffectId::Burning ? StatusEffectId::AcidBurning : StatusEffectId::Burning;
+        effects.erase(std::remove_if(effects.begin(), effects.end(), [other](const ActiveStatusEffect& e) { return e.id == other; }), effects.end());
+    }
     const auto& meta = Data::statusMeta(id);
     for (auto& e : effects) {
         if (e.id == id) {

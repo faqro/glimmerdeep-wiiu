@@ -1066,6 +1066,12 @@ void useConsumable(LocalPlayerActor& actor, int slotIdx) {
         g_audio.playSfx(SfxId::Unlock);
         broadcastItemFx(actor, id, actor.state.x, actor.state.y);
         showToast("Time Frozen for 5s!", 0x6ef3ff);
+    } else if (id == "pocket_watch") {
+        g_game.timeWarpMs = 5000.0f;
+        g_audio.playSfx(SfxId::Unlock);
+        spawnParticles(actor.state.x, actor.state.y, 0xffd275, 12);
+        broadcastItemFx(actor, id, actor.state.x, actor.state.y);
+        showToast("Time slows for 5s!", 0xffd275);
     } else if (id == "swap_orb") {
         ActiveEnemy* nearest = nullptr;
         float minD = 999999.0f;
@@ -1758,6 +1764,7 @@ static void frozenEnemyProjectileContact(ActiveProjectile& pr) {
 }
 
 void updateProjectiles(float dt) {
+    if (g_game.timeWarpMs > 0.0f) dt *= 0.25f; // Pocket Watch: velocity, lifetimes and timers at quarter rate
     float sec = dt / 1000.0f;
     float frames = dt / 16.67f;
     constexpr float DEG = PI_F / 180.0f;
@@ -2501,6 +2508,12 @@ bool replayRemoteItemFx(const Net::Json& ev, const std::string& ownerId) {
     if (wid == "chrono_hourglass") {
         g_audio.playSfx(SfxId::Unlock);
         for (const auto& e : g_game.enemies) if (e.alive) spawnParticles(e.x, e.y, 0x6ef3ff, 6);
+        return true;
+    }
+    if (wid == "pocket_watch") {
+        g_audio.playSfx(SfxId::Unlock);
+        spawnParticles(x, y, 0xffd275, 12);
+        g_game.timeWarpMs = 5000.0f;
         return true;
     }
     if (wid == "blink_scroll" || wid == "swap_orb") {

@@ -144,6 +144,7 @@ enum class StatusEffectId : uint8_t {
     Sluggish,
     Fragile,
     Blinded,
+    AcidBurning,
     COUNT
 };
 
@@ -320,6 +321,7 @@ struct RoomData {
     std::vector<EnemySpawnState> enemies;
     std::vector<LootSpawnState> loot;
     std::vector<ShopStockItem> shopStock;
+    int merchantId = 0;
 
     bool healingUsed = false;
     std::vector<std::string> healingUsedBy;

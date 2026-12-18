@@ -221,12 +221,51 @@ void placeMazeAndAnvilRooms(GeneratedFloor& floor, int levelIndex, uint32_t floo
     }
 }
 
+// Floors 4-6 get a 50% chance of one extra healing room; own RNG so the rest of the floor is unchanged.
+void placeExtraHealingRoom(GeneratedFloor& floor, int levelIndex, uint32_t floorSeed) {
+    if (levelIndex < 3 || levelIndex > 5) return;
+    SeededRandom rng(deriveSeed(floorSeed, 9002, 7));
+    if (!rng.chance(0.5)) return;
+    std::vector<RoomData*> candidates;
+    for (int y = 0; y < 6; ++y) {
+        for (int x = 0; x < 6; ++x) {
+            RoomData& r = floor.rooms[y][x];
+            if (r.exists && (r.type == RoomType::Combat || r.type == RoomType::Hazard)) candidates.push_back(&r);
+        }
+    }
+    if (candidates.empty()) return;
+    rng.pick(candidates)->type = RoomType::Healing;
+}
+
+std::vector<int> shuffledMerchantIds(uint32_t floorSeed) {
+    SeededRandom rng(deriveSeed(floorSeed, 9003, 11));
+    std::vector<int> ids = { 0, 1, 2, 3, 4 };
+    rng.shuffle(ids);
+    return ids;
+}
+
+// Each merchant room gets a different one of the 5 merchants (row-major, repeating past 5); own RNG.
+void assignMerchantVariants(GeneratedFloor& floor, uint32_t floorSeed) {
+    const std::vector<int> ids = shuffledMerchantIds(floorSeed);
+    size_t n = 0;
+    for (int y = 0; y < 6; ++y) {
+        for (int x = 0; x < 6; ++x) {
+            RoomData& r = floor.rooms[y][x];
+            if (r.exists && r.type == RoomType::Merchant) {
+                r.merchantId = ids[n % ids.size()];
+                ++n;
+            }
+        }
+    }
+}
+
 void populateRoom(RoomData& room, const Data::BiomeConfig& biome, int levelIndex, SeededRandom& floorRng, int playerCount) {
     SeededRandom rng(room.seed);
     room.templateId = rng.integer(0, 5);
 
     if (room.type == RoomType::Start) {
         room.cleared = true;
+        room.healingUsed = false;
         return;
     }
 
@@ -503,6 +542,8 @@ GeneratedFloor generateLevel7Floor(int levelIndex, uint32_t floorSeed, int playe
     int chamberIdx = 0;
     int necroChestIdx = rng.integer(0, 5);
     int chestIdx = 0;
+    const std::vector<int> l7MerchantIds = shuffledMerchantIds(floorSeed);
+    size_t l7MerchantCount = 0;
 
     auto populateL7 = [&](RoomData& room, RoomType assigned, float lootY, bool isTop) {
         if (assigned == RoomType::Merchant) {
@@ -511,6 +552,8 @@ GeneratedFloor generateLevel7Floor(int levelIndex, uint32_t floorSeed, int playe
             room.type = RoomType::Merchant;
             room.cleared = false;
             room.shopStock = generateMerchantStock(levelIndex, rng);
+            room.merchantId = l7MerchantIds[l7MerchantCount % l7MerchantIds.size()];
+            ++l7MerchantCount;
         } else {
             populateRoom(room, biome, levelIndex, rng, playerCount);
         }
@@ -916,6 +959,8 @@ GeneratedFloor generateFloor(int levelIndex, uint32_t floorSeed, int playerCount
     }
 
     placeMazeAndAnvilRooms(floor, levelIndex, floorSeed);
+    placeExtraHealingRoom(floor, levelIndex, floorSeed);
+    assignMerchantVariants(floor, floorSeed);
 
     for (int y = 0; y < 6; ++y) {
         for (int x = 0; x < 6; ++x) {

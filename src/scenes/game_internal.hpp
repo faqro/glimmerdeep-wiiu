@@ -381,6 +381,7 @@ struct GameCtx {
 
     uint64_t runStartMs = 0;
     float elapsedMs = 0.0f;
+    float visualMs = 0.0f; // elapsedMs for ambient visuals only; runs at quarter rate while the Pocket Watch is active
     int totalShardsCollected = 0;
     int totalEnemiesDefeated = 0;
     int previousFloorsRoomsCleared = 0;
@@ -487,6 +488,9 @@ struct GameCtx {
     // Cooldowns & timers
     float doorCooldownMs = 0.0f;
     float roomEntryGraceMs = 0.0f;
+    float timeWarpMs = 0.0f; // Pocket Watch: enemies, bosses and all projectiles run at quarter speed while above 0
+    float timeWarpFade = 0.0f; // 0..1 blue vignette strength
+    float timeWarpClockMs = 0.0f; // real-time clock for the vignette's clock face
     float plateCooldownMs = 0.0f;
     float blockPushCooldownMs = 0.0f;
     float giantStompCooldownMs = 0.0f;
@@ -541,7 +545,7 @@ void resolveCircleWalls(float& x, float& y, float radius, bool includeDoors);
 void triggerCameraShake(float ms, float intensityPx);
 void showToast(const std::string& msg, uint32_t color = 0x66ffd9);
 void spawnParticles(float x, float y, uint32_t color, int count);
-void spawnFireParticles(float x, float y, int count);
+void spawnFireParticles(float x, float y, int count, bool acid = false);
 void spawnRoomLoot(const std::string& uid, LootSpawnState::Kind kind, float x, float y,
                    const std::string& itemId = "", int amount = 1, int uses = 0, bool broadcast = true);
 void loadRoom(int gx, int gy, float spawnX, float spawnY, bool isSpectating = false);

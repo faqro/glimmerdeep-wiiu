@@ -1,5 +1,8 @@
 #include "scenes/game_internal.hpp"
+#include "gfx/time_warp_vignette.hpp"
+#include "scenes/merchant_sprites.hpp"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 
@@ -7,9 +10,18 @@ namespace GameSceneMod {
 
 namespace {
 
+// Floor 7's hallway (grid cell 0,1) is a 37-tile corridor that the chambers hang off, so the map draws it five cells wide
+int mapCellSpan(const RoomData& r) {
+    return (!r.hallwayDoors.empty() && r.widthTiles == 37) ? 5 : 1;
+}
+
 bool isAdjacentToVisited(int x, int y) {
     const auto& r = g_game.floor.rooms[y][x];
     if (!r.exists) return false;
+    for (const auto& d : r.hallwayDoors) {
+        if (d.targetGx >= 0 && d.targetGx < 6 && d.targetGy >= 0 && d.targetGy < 6 &&
+            g_game.floor.rooms[d.targetGy][d.targetGx].visited) return true;
+    }
     if (r.connections.north && y > 0 && g_game.floor.rooms[y-1][x].visited) return true;
     if (r.connections.south && y < 5 && g_game.floor.rooms[y+1][x].visited) return true;
     if (r.connections.west  && x > 0 && g_game.floor.rooms[y][x-1].visited) return true;
@@ -37,7 +49,7 @@ void drawMinimap(float ox, float oy) {
             if ((r.type == RoomType::Secret || r.type == RoomType::Anvil) && !r.secretRevealed && !r.visited) continue;
             if (!r.visited && !isAdjacentToVisited(x, y)) continue;
             bool isCur = (r.gx == g_game.currentRoom->gx && r.gy == g_game.currentRoom->gy);
-            g_gfx.fillRect(ox + x * 6.0f, oy + y * 6.0f, 5.0f, 5.0f, roomMapColor(r, isCur, false));
+            g_gfx.fillRect(ox + x * 6.0f, oy + y * 6.0f, 5.0f + (mapCellSpan(r) - 1) * 6.0f, 5.0f, roomMapColor(r, isCur, false));
         }
     }
 }
@@ -199,6 +211,8 @@ void renderHudAndOverlays() {
     g_gfx.setScreenSpace();
     float vw = static_cast<float>(g_gfx.viewWidth());
     float cx = vw * 0.5f;
+
+    drawTimeWarpVignette(g_gfx, g_gfx.viewWidth(), g_gfx.viewHeight(), g_game.timeWarpFade, g_game.timeWarpClockMs * 0.001f);
 
     // Boss HP Bar
     const ActiveEnemy* boss = nullptr;
@@ -470,11 +484,20 @@ void renderHudAndOverlays() {
                 if ((r.type == RoomType::Secret || r.type == RoomType::Anvil) && !r.secretRevealed && !r.visited) continue;
                 if (!r.visited && !isAdjacentToVisited(x, y)) continue;
                 float rx = mox + x * step, ry = moy + y * step;
-                if (r.connections.east) g_gfx.fillRect(rx + 14.0f, ry + 6.0f, 6.0f, 2.0f, 0x5d4e9e);
-                if (r.connections.south) g_gfx.fillRect(rx + 6.0f, ry + 14.0f, 2.0f, 6.0f, 0x5d4e9e);
+                const int span = mapCellSpan(r);
+                const float wBar = 14.0f + (span - 1) * step;
+                if (span > 1) {
+                    for (int k = 1; k < span; ++k) {
+                        if (y < 5 && g_game.floor.rooms[y + 1][x + k].exists) g_gfx.fillRect(rx + k * step + 6.0f, ry + 14.0f, 2.0f, 6.0f, 0x5d4e9e);
+                    }
+                    if (x + span < 6 && g_game.floor.rooms[y][x + span].exists) g_gfx.fillRect(rx + wBar, ry + 6.0f, 6.0f, 2.0f, 0x5d4e9e);
+                } else {
+                    if (r.connections.east) g_gfx.fillRect(rx + 14.0f, ry + 6.0f, 6.0f, 2.0f, 0x5d4e9e);
+                    if (r.connections.south) g_gfx.fillRect(rx + 6.0f, ry + 14.0f, 2.0f, 6.0f, 0x5d4e9e);
+                }
                 bool isCur = (r.gx == g_game.currentRoom->gx && r.gy == g_game.currentRoom->gy);
-                g_gfx.fillRect(rx, ry, 14.0f, 14.0f, 0x100d24);
-                g_gfx.fillRect(rx + 1.0f, ry + 1.0f, 12.0f, 12.0f, roomMapColor(r, isCur, true));
+                g_gfx.fillRect(rx, ry, wBar, 14.0f, 0x100d24);
+                g_gfx.fillRect(rx + 1.0f, ry + 1.0f, wBar - 2.0f, 12.0f, roomMapColor(r, isCur, true));
             }
         }
         g_gfx.drawText(cx, 216.0f, "You: Gold  Boss: Pink  Shop: Cyan  Heal: Mint", 8.0f, 0xb8a1ff, 0.5f, 0.5f, 240.0f);
@@ -484,7 +507,12 @@ void renderHudAndOverlays() {
     if (g_game.shopOpen && g_game.currentRoom) {
         g_gfx.fillRect(0.0f, 0.0f, vw, 270.0f, 0x0b0917, 0.78f);
         g_gfx.drawSpriteSized(Assets::TexId::ui_panel, cx, 135.0f, 344.0f, 218.0f);
-        g_gfx.drawText(cx, 38.0f, "MIMI'S MAGICAL WARES", 8.0f, 0xffd275, 0.5f, 0.5f);
+        {
+            std::string shopTitle = merchantName(g_game.currentRoom->merchantId);
+            for (char& ch : shopTitle) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+            shopTitle += "'S MAGICAL WARES";
+            g_gfx.drawText(cx, 38.0f, shopTitle.c_str(), 8.0f, 0xffd275, 0.5f, 0.5f);
+        }
         int bIdx = (g_game.shopBuyerActorIdx >= 0 && g_game.shopBuyerActorIdx < static_cast<int>(g_game.localPlayers.size()))
                      ? g_game.shopBuyerActorIdx : 0;
         int shards = g_game.localPlayers[bIdx].state.shards;
@@ -644,11 +672,20 @@ void renderGamepadScreen() {
             if ((r.type == RoomType::Secret || r.type == RoomType::Anvil) && !r.secretRevealed && !r.visited) continue;
             if (!r.visited && !isAdjacentToVisited(x, y)) continue;
             float rx = mox + x * step, ry = moy + y * step;
-            if (r.connections.east) g_gfx.fillRect(rx + 19.0f, ry + 8.0f, 6.0f, 3.0f, 0x5d4e9e);
-            if (r.connections.south) g_gfx.fillRect(rx + 8.0f, ry + 19.0f, 3.0f, 6.0f, 0x5d4e9e);
+            const int span = mapCellSpan(r);
+            const float wBar = 19.0f + (span - 1) * step;
+            if (span > 1) {
+                for (int k = 1; k < span; ++k) {
+                    if (y < 5 && g_game.floor.rooms[y + 1][x + k].exists) g_gfx.fillRect(rx + k * step + 8.0f, ry + 19.0f, 3.0f, 6.0f, 0x5d4e9e);
+                }
+                if (x + span < 6 && g_game.floor.rooms[y][x + span].exists) g_gfx.fillRect(rx + wBar, ry + 8.0f, 6.0f, 3.0f, 0x5d4e9e);
+            } else {
+                if (r.connections.east) g_gfx.fillRect(rx + 19.0f, ry + 8.0f, 6.0f, 3.0f, 0x5d4e9e);
+                if (r.connections.south) g_gfx.fillRect(rx + 8.0f, ry + 19.0f, 3.0f, 6.0f, 0x5d4e9e);
+            }
             bool isCur = (r.gx == g_game.currentRoom->gx && r.gy == g_game.currentRoom->gy);
-            g_gfx.fillRect(rx, ry, 19.0f, 19.0f, 0x100d24);
-            g_gfx.fillRect(rx + 1.0f, ry + 1.0f, 17.0f, 17.0f, roomMapColor(r, isCur, true));
+            g_gfx.fillRect(rx, ry, wBar, 19.0f, 0x100d24);
+            g_gfx.fillRect(rx + 1.0f, ry + 1.0f, wBar - 2.0f, 17.0f, roomMapColor(r, isCur, true));
         }
     }
     g_gfx.drawText(107.0f, 214.0f, "You: Gold  Boss: Pink  Shop: Cyan", 6.0f, 0xb8a1ff, 0.5f, 0.5f, 190.0f);

@@ -1330,6 +1330,7 @@ void updateEnemies(float dt) {
     }
 
     g_game.enemies.reserve(g_game.enemies.size() + 24); // spawns during the loop must not invalidate references
+    if (g_game.timeWarpMs > 0.0f) { dt *= 0.25f; sec = dt / 1000.0f; } // Pocket Watch: timers and movement run at quarter rate
     for (size_t idx = 0; idx < g_game.enemies.size(); ++idx) {
         ActiveEnemy& e = g_game.enemies[idx];
         if (!e.alive) continue;
