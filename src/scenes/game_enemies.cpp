@@ -1074,7 +1074,7 @@ void updateRegularEnemyAI(ActiveEnemy& e, float angle, float dist, float dt, flo
             if (e.aiTimerMs <= 0.0f) {
                 e.aiTimerMs = e.attackCooldownMs;
                 EpOpts o; o.tex = "proj_needle"; o.rotVel = true; o.inflict = true; o.eff = StatusEffectId::Sluggish; o.effMs = 2500.0f; o.life = 1700.0f;
-                for (float off : { -0.26f, 0.0f, 0.26f }) shoot(e, e.x, e.y, angle + off, 125.0f, e.damage, 0xc084fc, false, o);
+                for (float off : { -0.26f, 0.0f, 0.26f }) shoot(e, e.x, e.y, angle + off, 90.0f, 1, 0xc084fc, false, o);
             }
         } else {
             e.vx = e.vy = 0.0f;

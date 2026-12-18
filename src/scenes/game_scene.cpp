@@ -1751,6 +1751,42 @@ void spawnRoomLoot(const std::string& uid, LootSpawnState::Kind kind, float x, f
     }
 }
 
+// Boss fights on floors 1-6: every 7s a common item drops if (items on the floor + items held) < 4. Ends when the boss dies.
+void updateBossSupplyDrops(float dt) {
+    RoomData* room = g_game.currentRoom;
+    bool bossAlive = false;
+    for (const auto& e : g_game.enemies) if (e.isBoss && e.alive) { bossAlive = true; break; }
+    if (!room || room->type != RoomType::Boss || g_game.levelIndex > 5 || room->bossDefeated || !bossAlive || g_game.isTutorial) {
+        g_game.bossSupplyMs = 0.0f;
+        return;
+    }
+    if (!isRoomAuthority()) return;
+    g_game.bossSupplyMs += dt;
+    if (g_game.bossSupplyMs < 7000.0f) return;
+    g_game.bossSupplyMs -= 7000.0f;
+    int total = 0;
+    for (const auto& l : room->loot) if (!l.collected && l.kind == LootSpawnState::Kind::Item) ++total;
+    auto countHeld = [](const std::array<InventoryItem, 3>& inv) {
+        int n = 0;
+        for (const auto& it : inv) if (it.valid) ++n;
+        return n;
+    };
+    if (g_localCoopActive) {
+        for (const auto& lp : g_game.localPlayers) total += countHeld(lp.state.inventory);
+    } else {
+        total += countHeld(g_game.curPlayer().inventory);
+        for (const auto& kv : g_game.remotePlayers) total += countHeld(kv.second.snap.inventory);
+    }
+    if (total >= 4) return;
+    SeededRandom rng(static_cast<uint32_t>(g_game.elapsedMs) ^ static_cast<uint32_t>(std::rand()));
+    float x = 40.0f + static_cast<float>(std::rand() % 97);
+    float y = 40.0f + static_cast<float>(std::rand() % 97);
+    char uid[96];
+    std::snprintf(uid, sizeof(uid), "boss_sup_%s_%d_%d", g_net.localPeerId.c_str(), g_game.projSeq++, std::rand() % 9999);
+    spawnRoomLoot(uid, LootSpawnState::Kind::Item, x, y, Inventory::rollBossSupplyItemId(rng));
+    g_audio.playSfx(SfxId::Pickup);
+}
+
 void smashCrate(ActiveCrate& c) {
     if (!c.alive) return;
     c.alive = false;
@@ -1893,6 +1929,7 @@ void onRoomCleared() {
 void triggerGameOver(bool victory) {
     g_audio.stopAllGameplayLoops();
     g_audio.stopBossLaughLoop();
+    g_game.timeWarpMs = 0.0f; g_game.timeWarpFade = 0.0f; g_game.timeWarpClockMs = 0.0f; g_game.visualMs = 0.0f;
     GameOverParams p;
     p.victory = victory;
     p.levelReached = g_game.levelIndex + 1;
@@ -2459,6 +2496,9 @@ void updateGame(float dt) {
     updateRemoteLances(dt);
     if (g_game.toastMs > 0.0f) g_game.toastMs -= dt;
     if (g_game.shakeMs > 0.0f) g_game.shakeMs = std::max(0.0f, g_game.shakeMs - dt);
+    // Real-time and before any pause/transition early return so the vignette always decays to 0
+    g_game.timeWarpFade = stepTimeWarpFade(g_game.timeWarpFade, g_game.timeWarpMs > 0.0f, dt);
+    g_game.timeWarpClockMs += dt;
 
     // A button press that closes an overlay must not also act on the world (use item, interact, dodge)
     const bool overlayAtStart = g_game.mapOpen || g_game.shopOpen || g_game.pauseOpen || g_game.chatVkb.isVisible();
@@ -3110,11 +3150,10 @@ void updateGame(float dt) {
     updateGrapples(dt);
     updatePets(dt);
     g_game.timeWarpMs = std::max(0.0f, g_game.timeWarpMs - dt);
-    g_game.timeWarpFade = stepTimeWarpFade(g_game.timeWarpFade, g_game.timeWarpMs > 0.0f, dt);
-    g_game.timeWarpClockMs += dt;
     // Pocket Watch: ambient and visual effects also run at quarter rate (UI, toasts, audio and the player stay real-time)
     const float vdt = g_game.timeWarpMs > 0.0f ? dt * 0.25f : dt;
     g_game.visualMs += vdt;
+    updateBossSupplyDrops(dt);
     updateEnemies(dt);
     updateProjectiles(dt);
     updateSlimeSplatters(vdt);

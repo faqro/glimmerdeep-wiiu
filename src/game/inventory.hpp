@@ -12,6 +12,7 @@ std::string rollRandomItemId(SeededRandom& rng, bool includeWeapons = true);
 std::string rollItemIdByRarities(SeededRandom& rng, const std::vector<ItemRarity>& rarities, bool includeWeapons = true);
 std::string rollSecretChestItemId(SeededRandom& rng);
 std::string rollBossCombatItemId(SeededRandom& rng);
+std::string rollBossSupplyItemId(SeededRandom& rng);
 
 // Returns replaced item (valid == true) if inventory was full, else valid == false.
 InventoryItem addItemToSlots(std::array<InventoryItem, 3>& slots, int activeSlot, const InventoryItem& item);

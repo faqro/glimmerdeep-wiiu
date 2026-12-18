@@ -154,6 +154,29 @@ std::string rollBossCombatItemId(SeededRandom& rng) {
     return rng.pick(pool);
 }
 
+std::string rollBossSupplyItemId(SeededRandom& rng) {
+    auto excluded = [](const char* id) {
+        std::string s(id);
+        return s == "lucky_acorn" || s == "heartdew_potion" || s == "star_bomb";
+    };
+    std::vector<std::string> pool;
+    for (int i = 0; i < Data::CONSUMABLE_COUNT; ++i) {
+        const auto& c = Data::CONSUMABLES[i];
+        if (!c.merchantOnly && c.rarity == ItemRarity::Common && !excluded(c.id)) pool.emplace_back(c.id);
+    }
+    for (int i = 0; i < Data::ARTIFACT_COUNT; ++i) {
+        const auto& a = Data::ARTIFACTS[i];
+        if (!a.merchantOnly && a.rarity == ItemRarity::Common && !excluded(a.id)) pool.emplace_back(a.id);
+    }
+    for (int i = 0; i < Data::WEAPON_COUNT; ++i) {
+        const auto& w = Data::WEAPONS[i];
+        if (std::string(w.id) != "moonblade" && !w.merchantOnly && w.rarity == ItemRarity::Common && !excluded(w.id)) {
+            pool.emplace_back(w.id);
+        }
+    }
+    return rng.pick(pool);
+}
+
 InventoryItem addItemToSlots(std::array<InventoryItem, 3>& slots, int activeSlot, const InventoryItem& item) {
     g_save.discoverItem(item.id);
     if (activeSlot >= 0 && activeSlot < 3 && !slots[activeSlot].valid) {

@@ -494,6 +494,7 @@ struct GameCtx {
     float plateCooldownMs = 0.0f;
     float blockPushCooldownMs = 0.0f;
     float giantStompCooldownMs = 0.0f;
+    float bossSupplyMs = 0.0f;
     float pstateTimerMs = 0.0f;
     Net::Json ownStateJson;
     std::map<std::string, Net::Json> remoteStateJson;
@@ -548,6 +549,7 @@ void spawnParticles(float x, float y, uint32_t color, int count);
 void spawnFireParticles(float x, float y, int count, bool acid = false);
 void spawnRoomLoot(const std::string& uid, LootSpawnState::Kind kind, float x, float y,
                    const std::string& itemId = "", int amount = 1, int uses = 0, bool broadcast = true);
+void updateBossSupplyDrops(float dt);
 void loadRoom(int gx, int gy, float spawnX, float spawnY, bool isSpectating = false);
 bool syncAnvilDoors();
 void smashCrate(ActiveCrate& c);

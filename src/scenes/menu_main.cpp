@@ -317,7 +317,7 @@ void renderMenu() {
         g_gfx.drawText(ox + 180.0f, 246.0f, "Stick / D-Pad: Navigate | A: Select | B: Back",
                        8.0f, 0x7e71b8, 0.5f, 0.5f, 336.0f);
     }
-    g_gfx.drawText(g_gfx.isWidescreen() ? (vw - 6.0f) : 354.0f, 265.0f, "v1.11.0", 8.0f, 0x6c5bb3, 1.0f, 1.0f);
+    g_gfx.drawText(g_gfx.isWidescreen() ? (vw - 6.0f) : 354.0f, 265.0f, "v1.11.1", 8.0f, 0x6c5bb3, 1.0f, 1.0f);
 
     if (s_joinModalOpen) {
         g_gfx.fillRect(0.0f, 0.0f, vw, 270.0f, 0x0b0917, 0.78f);
