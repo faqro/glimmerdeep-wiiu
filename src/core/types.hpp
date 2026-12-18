@@ -323,6 +323,7 @@ struct RoomData {
     std::vector<ShopStockItem> shopStock;
     int merchantId = 0;
 
+    bool chamberShrine = false;
     bool healingUsed = false;
     std::vector<std::string> healingUsedBy;
     bool eventUsed = false;

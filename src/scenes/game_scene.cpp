@@ -502,6 +502,7 @@ bool startPlatformActive(const RoomData& r) {
 // Healing shrine position; the start platform's top-face centre is 4px below it
 static void healingShrinePos(const RoomData& r, float& sx, float& sy) {
     if (r.isTutorialRoom && r.tutorialStep == 2) { sx = 116.0f; sy = 108.0f; }
+    else if (r.chamberShrine) { sx = 140.0f; sy = (r.gy == 0) ? 52.0f : 124.0f; }
     else if (g_game.levelIndex == 6 && startPlatformActive(r)) { sx = 64.0f; sy = 68.0f; }
     else { sx = 88.0f; sy = 84.0f; }
 }
@@ -678,7 +679,7 @@ void handleInteract(LocalPlayerActor& actor) {
     }
 
     // 3. Healing Shrine
-    if ((r.type == RoomType::Healing || (r.isTutorialRoom && r.tutorialStep == 2) || startPlatformActive(r)) && !hasActorUsedHealing(r, actor.state.id)) {
+    if ((r.type == RoomType::Healing || r.chamberShrine || (r.isTutorialRoom && r.tutorialStep == 2) || startPlatformActive(r)) && !hasActorUsedHealing(r, actor.state.id)) {
         float sx, sy;
         healingShrinePos(r, sx, sy);
         if (dist2(px, py, sx, sy) < 32.0f) {
@@ -2827,7 +2828,7 @@ void updateGame(float dt) {
             float mx = g_game.currentRoom->isTutorialRoom ? 64.0f : 88.0f;
             if (dist2(actor.state.x, actor.state.y, mx, 76.0f) < 34.0f) actor.promptText = "SHOP";
         }
-        if (actor.promptText.empty() && (g_game.currentRoom->type == RoomType::Healing || startPlatformActive(*g_game.currentRoom))) {
+        if (actor.promptText.empty() && (g_game.currentRoom->type == RoomType::Healing || g_game.currentRoom->chamberShrine || startPlatformActive(*g_game.currentRoom))) {
             float shx, shy;
             healingShrinePos(*g_game.currentRoom, shx, shy);
             if (dist2(actor.state.x, actor.state.y, shx, shy) < 32.0f) {
@@ -3837,7 +3838,7 @@ void renderGame() {
             else drawMerchantVariant(g_gfx, room.merchantId, mx, 76.0f);
         });
     }
-    if (room.type == RoomType::Healing || (room.isTutorialRoom && room.tutorialStep == 2) || startPlatformActive(room)) {
+    if (room.type == RoomType::Healing || room.chamberShrine || (room.isTutorialRoom && room.tutorialStep == 2) || startPlatformActive(room)) {
       queueDraw(0.0f, [&]() {
         float sx0, sy0;
         healingShrinePos(room, sx0, sy0);

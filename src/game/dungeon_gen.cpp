@@ -563,6 +563,8 @@ GeneratedFloor generateLevel7Floor(int levelIndex, uint32_t floorSeed, int playe
             room.enemies.push_back({ uid, rng.pick(biome.enemyPool), 88.0f, isTop ? 72.0f : 104.0f, 10.0f, 10.0f, true, false });
         }
         if (assigned != RoomType::Merchant) {
+            room.chamberShrine = true;
+            room.healingUsed = false;
             std::string chestItemId;
             if (chestIdx == necroChestIdx) {
                 chestItemId = "necromancy_altar";
