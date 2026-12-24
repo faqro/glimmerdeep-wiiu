@@ -16,8 +16,8 @@ inline constexpr EnemyDef ENEMIES[] = {
     { "spore_spirit",     "Spore Spirit",     6,  55.0f, 1, EnemyAIBehavior::Strafe,   "enemy_spore_spirit",    0x66ffd9, 1800, 3 },
     { "acid_blob",        "Acid Blob",        8,  40.0f, 2, EnemyAIBehavior::Zone,     "enemy_acid_blob",       0xa6ff4d, 2300, 4 },
     { "corrupted_flower", "Corrupted Flower", 7,  0.0f,  1, EnemyAIBehavior::Strafe,   "enemy_corrupted_flower",0xff75c3, 1700, 4 },
-    { "haunted_armour",   "Haunted Armour",   10, 46.0f, 1, EnemyAIBehavior::Charge,   "enemy_haunted_armour",  0,        2100, 5 },
-    { "button_doll",      "Button Doll",      7,  62.0f, 2, EnemyAIBehavior::Ambush,   "enemy_button_doll",     0,        2200, 5 },
+    { "haunted_armour",   "Haunted Armour",   10, 46.0f, 1, EnemyAIBehavior::Charge,   "enemy_haunted_armour",  0,        2300, 5 },
+    { "button_doll",      "Button Doll",      7,  62.0f, 1, EnemyAIBehavior::Ambush,   "enemy_button_doll",     0,        1900, 5 },
     { "voidling",         "Voidling",         9,  58.0f, 1, EnemyAIBehavior::Ambush,   "enemy_voidling",        0xff47b6, 1650, 6 },
     { "prism_mite",       "Prism Mite",       3,  68.0f, 1, EnemyAIBehavior::Chase,    "enemy_prism_mite",      0,        0,    2 },
     { "echo_wisp",        "Echo Wisp",        5,  54.0f, 1, EnemyAIBehavior::Orbit,    "enemy_echo_wisp",       0x6ef3ff, 1850, 3 },
@@ -34,14 +34,14 @@ inline constexpr EnemyDef ENEMIES[] = {
     { "brass_sentinel",   "Brass Sentinel",   13, 34.0f, 1, EnemyAIBehavior::Shielded, "enemy_brass_sentinel",  0,        2300, 6 },
     { "clockwork_tick",   "Clockwork Tick",   4,  70.0f, 1, EnemyAIBehavior::Chase,    "enemy_clockwork_tick",  0,        0,    3 },
     { "porcelain_mask",   "Porcelain Mask",   6,  50.0f, 2, EnemyAIBehavior::Strafe,   "enemy_porcelain_mask",  0xffd275, 1700, 4 },
-    { "pendulum_knight",  "Pendulum Knight",  13, 42.0f, 2, EnemyAIBehavior::Charge,   "enemy_pendulum_knight", 0,        2000, 6 },
+    { "pendulum_knight",  "Pendulum Knight",  13, 42.0f, 1, EnemyAIBehavior::Charge,   "enemy_pendulum_knight", 0,        1750, 6 },
     { "velvet_moth",      "Velvet Moth",      5,  68.0f, 2, EnemyAIBehavior::Orbit,    "enemy_velvet_moth",     0xf49ac1, 1850, 4 },
     { "gear_golem",       "Gear Golem",       11, 36.0f, 2, EnemyAIBehavior::Shielded, "enemy_gear_golem",      0,        2200, 5 },
     { "shadow_mote",      "Shadow Mote",      4,  72.0f, 2, EnemyAIBehavior::Orbit,    "enemy_shadow_mote",     0xff47b6, 1750, 3 },
     { "night_weaver",     "Night Weaver",     7,  62.0f, 2, EnemyAIBehavior::Ambush,   "enemy_night_weaver",    0,        1900, 5 },
     { "abyss_watcher",    "Abyss Watcher",    8,  48.0f, 2, EnemyAIBehavior::Strafe,   "enemy_abyss_watcher",   0xc084fc, 1600, 5 },
-    { "dread_knight",     "Dread Knight",     14, 44.0f, 3, EnemyAIBehavior::Charge,   "enemy_dread_knight",    0,        1950, 7 },
-    { "eldritch_spawn",   "Chaos Spawn",      6,  70.0f, 2, EnemyAIBehavior::Chase,    "enemy_eldritch_spawn",  0,        1400, 2 },
+    { "dread_knight",     "Dread Knight",     14, 44.0f, 2, EnemyAIBehavior::Charge,   "enemy_dread_knight",    0,        1950, 7 },
+    { "eldritch_spawn",   "Chaos Spawn",      4,  70.0f, 1, EnemyAIBehavior::Chase,    "enemy_eldritch_spawn",  0,        1400, 2 },
 };
 inline constexpr int ENEMY_COUNT = sizeof(ENEMIES) / sizeof(ENEMIES[0]);
 

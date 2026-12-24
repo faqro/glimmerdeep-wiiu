@@ -71,6 +71,8 @@ bool s_laserActive = false;
 bool s_grappleActive = false;
 bool s_cicadaActive = false;
 bool s_rainActive = false;
+bool s_rainAcid = false;
+bool s_rainVoiceAcid = false;
 int s_rainFadeMs = 0;
 constexpr int RAIN_FADE_TOTAL_MS = 800;
 bool s_laughActive = false;
@@ -408,8 +410,10 @@ void AudioSystem::update(float deltaMs) {
     }
     if (s_rainActive || s_rainFadeMs > 0) {
         float v = rainVol();
+        if (s_voices[CH_RAIN].active && s_rainVoiceAcid != s_rainAcid) stopChannel(CH_RAIN);
         if (!s_voices[CH_RAIN].active) {
-            startClipOnChannel(CH_RAIN, Assets::AudioId::sfx_rain_loop, v, true);
+            s_rainVoiceAcid = s_rainAcid;
+            startClipOnChannel(CH_RAIN, s_rainAcid ? Assets::AudioId::sfx_acid_rain_loop : Assets::AudioId::sfx_rain_loop, v, true);
         } else {
             setChannelVol(CH_RAIN, v);
         }
@@ -458,7 +462,7 @@ static void toggleSimpleLoop(int ch, SfxId sfx, bool& flag, bool active, bool re
     }
 }
 
-void AudioSystem::setRainActive(bool active) { if (ready_) s_rainActive = active; }
+void AudioSystem::setRainActive(bool active, bool acid) { if (!ready_) return; s_rainActive = active; if (active) s_rainAcid = acid; }
 void AudioSystem::setCicadaActive(bool active) { toggleSimpleLoop(CH_CICADA, SfxId::CicadaLoop, s_cicadaActive, active, ready_); }
 void AudioSystem::setFlamethrowerActive(bool active) { toggleSimpleLoop(CH_FLAME, SfxId::Flamethrower, s_flameActive, active, ready_); }
 void AudioSystem::setLaserActive(bool active) { toggleSimpleLoop(CH_LASER, SfxId::LaserLoop, s_laserActive, active, ready_); }

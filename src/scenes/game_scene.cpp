@@ -28,7 +28,7 @@ void initFloorWeather() {
     g_game.floorWeatherElapsedMs = 0.0f;
     g_game.roomWeatherOffsets.clear();
     g_game.roomWindTimers.clear();
-    g_game.acidRainDmgTimerMs = 3500.0f;
+    g_game.acidRainDmgTimerMs = 7000.0f;
     g_game.rainDrops.clear();
     g_game.rainSplashes.clear();
     g_game.windStreaks.clear();
@@ -46,7 +46,7 @@ void initFloorWeather() {
 
 bool isRoomAcidRainActive(int gx, int gy) {
     if (g_game.levelIndex != 5) return false;
-    if (g_game.currentRoom && g_game.currentRoom->type == RoomType::Boss) return false;
+    if (g_game.floor.rooms[gy][gx].type == RoomType::Boss) return false;
     char k[16];
     std::snprintf(k, sizeof(k), "%d,%d", gx, gy);
     auto it = g_game.roomWeatherOffsets.find(k);
@@ -103,17 +103,17 @@ void updateFloorWeather(float dt) {
     if (acidRain) {
         g_game.acidRainDmgTimerMs -= dt;
         if (g_game.acidRainDmgTimerMs <= 0.0f) {
-            g_game.acidRainDmgTimerMs = 3500.0f;
+            g_game.acidRainDmgTimerMs = 7000.0f;
             for (auto& lp : g_game.localPlayers) {
                 if (!lp.state.downed) damagePlayer(lp, 1);
             }
         }
     } else {
-        g_game.acidRainDmgTimerMs = 3500.0f;
+        g_game.acidRainDmgTimerMs = 7000.0f;
     }
 
     bool showRain = normalRain || acidRain;
-    g_audio.setRainActive(showRain);
+    g_audio.setRainActive(showRain, acidRain);
 
     float w = static_cast<float>(std::max(176, g_game.roomWidthPx));
     float h = static_cast<float>(std::max(176, g_game.roomHeightPx));
@@ -138,7 +138,7 @@ void updateFloorWeather(float dt) {
             d.y += d.vy * sec;
             if (d.y >= d.targetY) {
                 if (d.targetY <= h - 18.0f && d.x >= 18.0f && d.x <= w - 18.0f) {
-                    g_game.rainSplashes.push_back({ d.x, d.targetY + d.len, 0.0f, 500.0f, col });
+                    g_game.rainSplashes.push_back({ d.x, d.targetY + d.len, 0.0f, acidRain ? 650.0f : 500.0f, col, acidRain });
                 }
                 d.y = -14.0f + static_cast<float>(std::rand() % 12);
                 d.x = static_cast<float>(std::rand() % static_cast<int>(w + 16.0f));
@@ -684,7 +684,7 @@ void handleInteract(LocalPlayerActor& actor) {
         healingShrinePos(r, sx, sy);
         if (dist2(px, py, sx, sy) < 32.0f) {
             markActorUsedHealing(r, actor.state.id);
-            int heal = (g_game.floor.modifier == LevelModifierId::LunarBloom) ? 6 : 4;
+            int heal = (startPlatformActive(r) || g_game.floor.modifier == LevelModifierId::LunarBloom) ? 6 : 4;
             actor.state.hp = std::min(actor.state.maxHp, actor.state.hp + heal);
             g_game.healedAtAll = true;
             g_audio.playSfx(SfxId::Heal);
@@ -4097,6 +4097,20 @@ void renderGame() {
     }
     for (const auto& sp : g_game.rainSplashes) {
         float t = sp.lifeMs / sp.maxLifeMs;
+        if (sp.acid) {
+            // Acid sizzles: a small scorch mark with a few vapour wisps rising off it
+            float scorchA = std::sin(std::min(1.0f, t * 1.6f) * PI_F) * 0.3f;
+            g_gfx.fillEllipse(sp.x, sp.y, 2.0f + t * 0.75f, 1.0f + t * 0.4f, 0x1a2e12, scorchA);
+            if (t < 0.35f) g_gfx.fillRect(std::round(sp.x - 1.0f), std::round(sp.y - 1.0f), 2.0f, 1.0f, 0xd9f99d, (1.0f - t / 0.35f) * 0.5f);
+            for (int k = 0; k < 3; ++k) {
+                float phase = t * 1.2f - k * 0.12f;
+                if (phase <= 0.0f || phase >= 1.0f) continue;
+                float wx = sp.x + (k - 1) * 2.0f + std::sin(phase * 6.0f + sp.x) * 0.8f;
+                float wy = sp.y - 1.0f - phase * 7.0f;
+                g_gfx.fillRect(std::round(wx), std::round(wy), 1.0f, 1.0f, 0xbef264, (1.0f - phase) * 0.35f);
+            }
+            continue;
+        }
         g_gfx.strokeEllipse(sp.x, sp.y, 1.0f + t * 2.5f, 0.6f + t * 1.2f, 1.0f, sp.color, (1.0f - t) * 0.48f);
     }
     for (const auto& ws : g_game.windStreaks) {

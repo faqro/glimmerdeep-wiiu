@@ -431,9 +431,9 @@ struct GameCtx {
     float floorWeatherElapsedMs = 0.0f;
     std::map<std::string, float> roomWeatherOffsets;
     std::map<std::string, float> roomWindTimers;
-    float acidRainDmgTimerMs = 3500.0f;
+    float acidRainDmgTimerMs = 7000.0f;
     struct RainDrop { float x, y, vx, vy, len, targetY; };
-    struct RainSplash { float x, y, lifeMs, maxLifeMs; uint32_t color; };
+    struct RainSplash { float x, y, lifeMs, maxLifeMs; uint32_t color; bool acid = false; };
     struct WindStreak { float x, y, vx, len, lifeMs, maxLifeMs; };
     std::vector<RainDrop> rainDrops;
     std::vector<RainSplash> rainSplashes;

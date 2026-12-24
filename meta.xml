@@ -2,7 +2,7 @@
 <app version="1">
   <name>Glimmerdeep</name>
   <coder>Faraaz Jan</coder>
-  <version>1.11.1</version>
+  <version>1.11.2</version>
   <release_date>20261202000000</release_date>
   <short_description>16-bit Action Roguelike</short_description>
   <long_description>Descend into the depths of Glimmerdeep solo, in 4-player local co-op, or online co-op via Wiistero! Supports the Wii U GamePad (with map, inventory and skin selection on its touch screen), Wii U Pro Controller, Classic Controller, and GameCube Controller.</long_description>

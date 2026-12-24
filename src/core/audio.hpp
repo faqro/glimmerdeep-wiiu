@@ -69,7 +69,7 @@ public:
 
     void playSfx(SfxId sfx);
 
-    void setRainActive(bool active);
+    void setRainActive(bool active, bool acid = false);
     void setCicadaActive(bool active);
     void setFlamethrowerActive(bool active);
     void setLaserActive(bool active);

@@ -313,6 +313,7 @@ OGG_SFX = [
     ("sfx_flamethrower", "flamethrowerloop.ogg", 16000),
     ("sfx_laser_loop", "laserloop.ogg", 16000),
     ("sfx_rain_loop", "rainloop.ogg", 14000),
+    ("sfx_acid_rain_loop", "acidrainloop.ogg", 14000),
     ("sfx_cicada_loop", "cicadaloop.ogg", 16000),
 ]
 
