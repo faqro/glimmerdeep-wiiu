@@ -46,7 +46,10 @@ void initFloorWeather() {
 
 bool isRoomAcidRainActive(int gx, int gy) {
     if (g_game.levelIndex != 5) return false;
-    if (g_game.floor.rooms[gy][gx].type == RoomType::Boss) return false;
+    switch (g_game.floor.rooms[gy][gx].type) {
+        case RoomType::Boss: case RoomType::Puzzle: case RoomType::Merchant: case RoomType::Healing: case RoomType::Event: case RoomType::Treasure: return false;
+        default: break;
+    }
     char k[16];
     std::snprintf(k, sizeof(k), "%d,%d", gx, gy);
     auto it = g_game.roomWeatherOffsets.find(k);
