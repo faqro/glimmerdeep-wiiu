@@ -108,7 +108,7 @@ void updateFloorWeather(float dt) {
         if (g_game.acidRainDmgTimerMs <= 0.0f) {
             g_game.acidRainDmgTimerMs = 7000.0f;
             for (auto& lp : g_game.localPlayers) {
-                if (!lp.state.downed && !StatusEffects::has(lp.state.statusEffects, StatusEffectId::Fireproof)) damagePlayer(lp, 1);
+                if (!lp.state.downed && lp.state.hp > 2 && !StatusEffects::has(lp.state.statusEffects, StatusEffectId::Fireproof)) damagePlayer(lp, 1);
             }
         }
     } else {

@@ -1755,7 +1755,6 @@ static void frozenEnemyProjectileContact(ActiveProjectile& pr) {
         }
         if (d < 10.0f) {
             for (auto& e : g_game.enemies) if (e.uid == pr.shooterUid) e.blockedShots = 0;
-            if (pr.burns) StatusEffects::add(lp.state.statusEffects, StatusEffectId::Burning, 3000.0f);
             if (pr.hasInflictEffect) StatusEffects::add(lp.state.statusEffects, pr.inflictEffect, pr.inflictDurationMs > 0.0f ? pr.inflictDurationMs : 2500.0f);
             if (pr.slimeSplatter) spawnSlimeSplatter(pr.x, pr.y, true);
             if (pr.sporeBurst) spawnEnemySporeBurst(pr.x, pr.y, pr.damage, pr.color);
@@ -2164,7 +2163,6 @@ void updateProjectiles(float dt) {
                 }
                 if (d < 10.0f) {
                     for (auto& e : g_game.enemies) if (e.uid == pr.shooterUid) e.blockedShots = 0;
-                    if (pr.burns) StatusEffects::add(lp.state.statusEffects, StatusEffectId::Burning, 3000.0f);
                     if (pr.hasInflictEffect) StatusEffects::add(lp.state.statusEffects, pr.inflictEffect, pr.inflictDurationMs > 0.0f ? pr.inflictDurationMs : 2500.0f);
                     if (pr.slimeSplatter) spawnSlimeSplatter(pr.x, pr.y, true);
                     if (pr.sporeBurst) spawnEnemySporeBurst(pr.x, pr.y, pr.damage, pr.color);

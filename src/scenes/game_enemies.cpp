@@ -1067,8 +1067,10 @@ void updateRegularEnemyAI(ActiveEnemy& e, float angle, float dist, float dt, flo
             e.vx = std::cos(sa) * spd; e.vy = std::sin(sa) * spd;
             if (e.aiTimerMs <= 0.0f) {
                 e.aiTimerMs = e.attackCooldownMs;
+                e.attackPhase = (std::rand() % 2);
+                e.attackBurstLeft = 2; e.attackBurstTimerMs = 110.0f;
                 EpOpts o; o.tex = "proj_needle"; o.rotVel = true; o.inflict = true; o.eff = StatusEffectId::Sluggish; o.effMs = 2500.0f; o.life = 1700.0f;
-                for (float off : { -0.26f, 0.0f, 0.26f }) shoot(e, e.x, e.y, angle + off, 90.0f, 1, 0xc084fc, false, o);
+                shoot(e, e.x, e.y, angle + (e.attackPhase ? 0.26f : -0.26f), 90.0f, 1, 0xc084fc, false, o);
             }
         } else {
             e.vx = e.vy = 0.0f;
@@ -1101,11 +1103,20 @@ void updateRegularEnemyAI(ActiveEnemy& e, float angle, float dist, float dt, flo
         e.attackBurstTimerMs -= dt;
         if (e.attackBurstTimerMs <= 0.0f) {
             e.attackBurstLeft--;
+            if (id == "night_weaver") {
+                e.attackBurstTimerMs = 110.0f;
+                static const float offs[3] = { -0.26f, 0.0f, 0.26f };
+                int k = 2 - e.attackBurstLeft;
+                float off = e.attackPhase ? offs[2 - k] : offs[k];
+                EpOpts o; o.tex = "proj_needle"; o.rotVel = true; o.inflict = true; o.eff = StatusEffectId::Sluggish; o.effMs = 2500.0f; o.life = 1700.0f;
+                shoot(e, e.x, e.y, angle + off, 90.0f, 1, 0xc084fc, false, o);
+            } else {
             bool velvet = (id == "velvet_moth");
             e.attackBurstTimerMs = velvet ? 130.0f : 160.0f;
             float spread = velvet ? (static_cast<float>(e.attackBurstLeft) - 0.5f) * 0.14f : 0.0f;
             EpOpts o; o.tex = "proj_needle"; o.rotVel = true; o.life = 1800.0f;
             shoot(e, e.x, e.y, angle + spread, velvet ? 135.0f : 145.0f, e.damage, velvet ? 0xf49ac1 : 0x6ef3ff, false, o);
+            }
         }
     }
 
