@@ -145,6 +145,7 @@ enum class StatusEffectId : uint8_t {
     Fragile,
     Blinded,
     AcidBurning,
+    Fireproof,
     COUNT
 };
 

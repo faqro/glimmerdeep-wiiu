@@ -3,6 +3,7 @@
 #include "core/input.hpp"
 #include "core/rng.hpp"
 #include "core/save.hpp"
+#include "data/biomes.hpp"
 #include "data/enemies.hpp"
 #include "data/items.hpp"
 #include "data/palettes.hpp"
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 namespace MenuScenes {
@@ -317,7 +319,7 @@ void renderMenu() {
         g_gfx.drawText(ox + 180.0f, 246.0f, "Stick / D-Pad: Navigate | A: Select | B: Back",
                        8.0f, 0x7e71b8, 0.5f, 0.5f, 336.0f);
     }
-    g_gfx.drawText(g_gfx.isWidescreen() ? (vw - 6.0f) : 354.0f, 265.0f, "v1.11.3", 8.0f, 0x6c5bb3, 1.0f, 1.0f);
+    g_gfx.drawText(g_gfx.isWidescreen() ? (vw - 6.0f) : 354.0f, 265.0f, "v1.11.4", 8.0f, 0x6c5bb3, 1.0f, 1.0f);
 
     if (s_joinModalOpen) {
         g_gfx.fillRect(0.0f, 0.0f, vw, 270.0f, 0x0b0917, 0.78f);
@@ -670,6 +672,27 @@ void rebuildJournalEntries() {
             return static_cast<int>(a.rarity) < static_cast<int>(b.rarity);
         };
         std::stable_sort(undisc.begin(), undisc.end(), byRarity);
+    }
+    if (s_jCat == JCat::Enemies) {
+        // Enemies are ordered by the first level they appear on, then by health (lowest first)
+        auto firstLevel = [](const std::string& id) {
+            for (const auto& b : Data::BIOMES) {
+                for (const char* n : b.enemyPool) if (id == n) return b.level;
+                for (const char* n : b.elitePool) if (id == n) return b.level;
+            }
+            return 99;
+        };
+        auto hpOf = [](const std::string& id) {
+            for (int i = 0; i < Data::ENEMY_COUNT; ++i) if (id == Data::ENEMIES[i].id) return Data::ENEMIES[i].hp;
+            return 0;
+        };
+        s_jEntries.insert(s_jEntries.end(), disc.begin(), disc.end());
+        s_jEntries.insert(s_jEntries.end(), undisc.begin(), undisc.end());
+        std::stable_sort(s_jEntries.begin(), s_jEntries.end(), [&](const JEntry& a, const JEntry& b) {
+            int la = firstLevel(a.id), lb = firstLevel(b.id);
+            return la != lb ? la < lb : hpOf(a.id) < hpOf(b.id);
+        });
+        return;
     }
     // Discovered entries follow discovery order (items: rarity first, then discovery order), as in Phaser
     const auto& order = (s_jCat == JCat::Enemies) ? g_save.discoveredEnemies()

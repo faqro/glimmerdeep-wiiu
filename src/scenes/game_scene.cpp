@@ -108,7 +108,7 @@ void updateFloorWeather(float dt) {
         if (g_game.acidRainDmgTimerMs <= 0.0f) {
             g_game.acidRainDmgTimerMs = 7000.0f;
             for (auto& lp : g_game.localPlayers) {
-                if (!lp.state.downed) damagePlayer(lp, 1);
+                if (!lp.state.downed && !StatusEffects::has(lp.state.statusEffects, StatusEffectId::Fireproof)) damagePlayer(lp, 1);
             }
         }
     } else {
@@ -2899,7 +2899,7 @@ void updateGame(float dt) {
     for (const auto& h : g_game.hazards) {
         if (!gracePassed) break;
         for (auto& lp : g_game.localPlayers) {
-            if (!lp.state.downed && lp.dodgeMs <= 0.0f && lp.grappleMs <= 0.0f && lp.lanceChargeMs <= 0.0f && dist2(lp.state.x, lp.state.y, h.x, h.y) < 10.0f) { // mid-grapple flight passes over lava / acid
+            if (!lp.state.downed && lp.dodgeMs <= 0.0f && lp.grappleMs <= 0.0f && lp.lanceChargeMs <= 0.0f && !StatusEffects::has(lp.state.statusEffects, StatusEffectId::Fireproof) && dist2(lp.state.x, lp.state.y, h.x, h.y) < 10.0f) { // mid-grapple flight passes over lava / acid
                 damagePlayer(lp, 1);
             }
         }

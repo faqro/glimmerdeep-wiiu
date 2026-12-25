@@ -50,6 +50,7 @@ inline constexpr ConsumableDef CONSUMABLES[] = {
     { "necromancy_altar", "Necromancy Altar", ItemRarity::SuperRare, "Revives all allies/self",                                  1,  "item_necromancy_altar", 52, true },
     { "lucky_backpack",   "Lucky Backpack",   ItemRarity::SuperRare, "Gives you what you need most.",                            1,  "item_lucky_backpack",   48, true },
     { "pocket_watch",     "Pocket Watch",     ItemRarity::Rare,      "Enemies and all projectiles move at quarter speed for 5s.",   1,  "item_pocket_watch",     28, false },
+    { "firebreathing",    "Firebreathing",    ItemRarity::Uncommon,  "Immune to lava, acid & burns 5m",                          1,  "item_heartdew_potion",  20, false },
 };
 inline constexpr int CONSUMABLE_COUNT = sizeof(CONSUMABLES) / sizeof(CONSUMABLES[0]);
 
@@ -87,6 +88,7 @@ inline constexpr StatusEffectMeta STATUS_EFFECTS[] = {
     { StatusEffectId::Fragile,      "fragile",      "Fragile",      false, 0xff758f },
     { StatusEffectId::Blinded,      "blinded",      "Blinded",      false, 0x4a4e69 },
         { StatusEffectId::AcidBurning,  "acid_burning", "Acid Burn",    false, 0x9ef01a },
+    { StatusEffectId::Fireproof,    "fireproof",    "Fireproof",    true,  0xff7a1a },
 };
 
 inline const ConsumableDef* findConsumable(const std::string& id) {

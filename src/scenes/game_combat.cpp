@@ -796,6 +796,15 @@ void useConsumable(LocalPlayerActor& actor, int slotIdx) {
         g_audio.playSfx(SfxId::Heal);
         broadcastItemFx(actor, id, actor.state.x, actor.state.y);
         showToast("Starward: Deflecting bolts (15s)!", 0x6ef3ff);
+    } else if (id == "firebreathing") {
+        StatusEffects::add(actor.state.statusEffects, StatusEffectId::Fireproof, 300000.0f);
+        {
+            auto& fx = actor.state.statusEffects;
+            fx.erase(std::remove_if(fx.begin(), fx.end(), [](const ActiveStatusEffect& e) { return e.id == StatusEffectId::Burning || e.id == StatusEffectId::AcidBurning; }), fx.end());
+        }
+        g_audio.playSfx(SfxId::Heal);
+        broadcastItemFx(actor, id, actor.state.x, actor.state.y);
+        showToast("Fireproof: immune to lava & acid (5m)!", 0xff7a1a);
     } else if (id == "starlight_flask") {
         actor.state.hp = actor.state.maxHp;
         g_game.healedAtAll = true;
@@ -2500,7 +2509,7 @@ bool replayRemoteItemFx(const Net::Json& ev, const std::string& ownerId) {
         { "moonmilk", SfxId::Pickup, 0x70f8ff, 6 },        { "starlight_brew", SfxId::Heal, 0x6ef3ff, 10 },
         { "starlight_flask", SfxId::Heal, 0xffe066, 14 },  { "everheart_elixir", SfxId::Heal, 0xff75c3, 12 },
         { "titan_shroom", SfxId::Unlock, 0xff9f1c, 14 },   { "lucky_backpack", SfxId::Unlock, 0xffe066, 12 },
-        { "gravity_jar", SfxId::Unlock, 0x7c3aed, 16 },
+        { "gravity_jar", SfxId::Unlock, 0x7c3aed, 16 },    { "firebreathing", SfxId::Heal, 0xff7a1a, 12 },
     };
     for (const auto& s : simple) {
         if (wid == s.id) { g_audio.playSfx(s.sfx); spawnParticles(x, y, s.col, s.n); return true; }
