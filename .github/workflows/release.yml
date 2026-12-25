@@ -34,6 +34,21 @@ jobs:
           sed -i "s|<release_date>.*</release_date>|<release_date>$(date -u +%Y%m%d%H%M%S)</release_date>|" meta.xml
           grep -E "<version>|<release_date>" meta.xml
 
+      # Optional TURN relay for co-op: set the TURN_CREDENTIALS_URL repository variable (Settings > Secrets and variables >
+      # Actions > Variables) to the URL of the turn-credentials Worker, the same value the Phaser version gets as
+      # VITE_TURN_CREDENTIALS_URL. The game fetches short-lived TURN credentials from it at run time, so no TURN secret is
+      # baked into the build. Without the variable the game is built with the default STUN servers only.
+      - name: Write TURN credentials URL
+        env:
+          TURN_CREDENTIALS_URL: ${{ vars.TURN_CREDENTIALS_URL }}
+        run: |
+          if [ -n "$TURN_CREDENTIALS_URL" ]; then
+            printf '#define GD_TURN_CREDENTIALS_URL "%s"\n' "$TURN_CREDENTIALS_URL" > src/net/turn_config.hpp
+            echo "TURN credentials URL written"
+          else
+            echo "No TURN_CREDENTIALS_URL variable set; building with STUN only"
+          fi
+
       # CMakeLists.txt downloads the pinned pre-built Wiistero wiiu-ppc pack from the faqro/wiistero-homebrew release
       # (tag and SHA-256 are set there); nothing of Wiistero is compiled here.
       - name: Configure

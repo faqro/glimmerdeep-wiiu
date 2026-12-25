@@ -11,8 +11,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Wiistero: the pre-built wiiu-ppc pack from the faqro/wiistero-homebrew release (downloaded and checked against the SHA-256
 # below; nothing is compiled). To change version: set the tag and the `archive.sha256` of the release's wiistero-<version>-wiiu-ppc.pack.json.
-set(WIISTERO_TAG    "v0.27.0a7" CACHE STRING "Release tag of faqro/wiistero-homebrew to use")
-set(WIISTERO_SHA256 "856d11ad922c0ce1703ab4af1aa463a27a1e2f2c6a8f45af146a8873f54d75bb" CACHE STRING "SHA-256 of that release's wiiu-ppc archive")
+set(WIISTERO_TAG    "v0.27.0a9" CACHE STRING "Release tag of faqro/wiistero-homebrew to use")
+set(WIISTERO_SHA256 "d85969e58e7606658800d461dc10e91efc4eb39b0ff9967ac5b81045fe909e98" CACHE STRING "SHA-256 of that release's wiiu-ppc archive")
 set(WIISTERO_PACK_DIR "" CACHE PATH "An already unpacked wiiu-ppc pack to use instead of downloading one (for example a local build)")
 if(WIISTERO_PACK_DIR)
     find_package(wiistero CONFIG REQUIRED PATHS "${WIISTERO_PACK_DIR}/cmake" NO_DEFAULT_PATH)
