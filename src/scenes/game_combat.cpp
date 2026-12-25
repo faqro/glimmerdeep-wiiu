@@ -69,11 +69,11 @@ void broadcastItemFx(const LocalPlayerActor& actor, const std::string& itemId,
 } // namespace
 
 // fromProjectile: an enemy projectile still hurts during an Umbral Lance charge, unlike body contact, hazards and everything else
-void damagePlayer(LocalPlayerActor& actor, int rawDmg, bool fromBurn, bool fromProjectile) {
+void damagePlayer(LocalPlayerActor& actor, int rawDmg, bool fromBurn, bool fromProjectile, bool ignoreGiant) {
     if (actor.state.name == "ADMIN" || g_net.localName == "ADMIN") return;
     const bool chargeBlocks = actor.dodgeMs > 0.0f && !(fromProjectile && actor.lanceChargeMs > 0.0f);
     if (actor.invulnMs > 0.0f || g_game.roomEntryGraceMs > 0.0f || chargeBlocks || actor.state.downed) return;
-    if (!fromBurn && StatusEffects::has(actor.state.statusEffects, StatusEffectId::Giant)) return;
+    if (!fromBurn && !ignoreGiant && StatusEffects::has(actor.state.statusEffects, StatusEffectId::Giant)) return;
 
     int coreIdx = Inventory::hasArtifact(actor.state.inventory, "everheart_core");
     if (coreIdx != -1) {
@@ -194,7 +194,9 @@ void openSecretWallAt(float x, float y) {
     }
 }
 
-void triggerStarBomb(float x, float y, bool visualOnly) {
+// Shared blast for the Star Bomb and the Decoy Plush. A Decoy Plush blast passes opensSecretWalls = false,
+// so it damages enemies and crates but never opens a cracked secret wall.
+void triggerStarBomb(float x, float y, bool visualOnly, bool opensSecretWalls) {
     g_audio.playSfx(SfxId::Explosion);
     triggerCameraShake(180.0f, phaserShake(0.014f));
     fxStarBombBlast(x, y);
@@ -206,7 +208,7 @@ void triggerStarBomb(float x, float y, bool visualOnly) {
     for (auto& c : g_game.crates) {
         if (c.alive && dist2(x, y, c.x, c.y) <= 68.0f) smashCrate(c);
     }
-    if (g_game.currentRoom && !g_game.currentRoom->secretRevealed && !g_game.currentRoom->anvilWall) {
+    if (opensSecretWalls && g_game.currentRoom && !g_game.currentRoom->secretRevealed && !g_game.currentRoom->anvilWall) {
         const auto& conn = g_game.currentRoom->connections;
         if ((conn.secretNorth && y < 44.0f) || (conn.secretSouth && y > 132.0f) ||
             (conn.secretWest && x < 44.0f) || (conn.secretEast && x > 132.0f)) {
@@ -2488,7 +2490,7 @@ void updateFxList(float dt) {
             fx.y += fx.vy * sec;
         }
         if (fx.lifeMs <= 0.0f) {
-            if (fx.kind == TransientFx::Kind::Decoy) triggerStarBomb(fx.x, fx.y, fx.visualOnlyBomb);
+            if (fx.kind == TransientFx::Kind::Decoy) triggerStarBomb(fx.x, fx.y, fx.visualOnlyBomb, false);
             g_game.fxList.erase(g_game.fxList.begin() + i);
         }
     }

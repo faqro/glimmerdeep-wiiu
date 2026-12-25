@@ -214,4 +214,11 @@ int hasArtifact(const std::array<InventoryItem, 3>& slots, const std::string& ar
     return -1;
 }
 
+int scaleShardAmount(int oldAmount) {
+    if (oldAmount <= 0) return 0;
+    const int whole = oldAmount / SHARD_YIELD_DIVISOR;
+    const int rem = oldAmount % SHARD_YIELD_DIVISOR;
+    return whole + (rem > 0 && (std::rand() % SHARD_YIELD_DIVISOR) < rem ? 1 : 0);
+}
+
 } // namespace Inventory

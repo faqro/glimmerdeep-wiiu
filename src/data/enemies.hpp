@@ -41,7 +41,7 @@ inline constexpr EnemyDef ENEMIES[] = {
     { "night_weaver",     "Night Weaver",     4,  62.0f, 1, EnemyAIBehavior::Ambush,   "enemy_night_weaver",    0,        1900, 5 },
     { "abyss_watcher",    "Abyss Watcher",    8,  48.0f, 1, EnemyAIBehavior::Strafe,   "enemy_abyss_watcher",   0xc084fc, 1600, 5 },
     { "dread_knight",     "Dread Knight",     14, 44.0f, 2, EnemyAIBehavior::Charge,   "enemy_dread_knight",    0,        1950, 7 },
-    { "eldritch_spawn",   "Chaos Spawn",      4,  70.0f, 1, EnemyAIBehavior::Chase,    "enemy_eldritch_spawn",  0,        1400, 2 },
+    { "eldritch_spawn",   "Chaos Spawn",      4,  70.0f, 1, EnemyAIBehavior::Chase,    "enemy_eldritch_spawn",  0,        1400, 0 },
 };
 inline constexpr int ENEMY_COUNT = sizeof(ENEMIES) / sizeof(ENEMIES[0]);
 
@@ -85,8 +85,9 @@ inline const char* enemyBehaviorName(EnemyAIBehavior b) {
 
 // Enemies that spawn only on floors 6-7 drop hearts more often.
 inline int heartDropPercent(const std::string& id) {
+    if (id == "eldritch_spawn") return 15;
     return (id == "voidling" || id == "shadow_mote" || id == "night_weaver" ||
-            id == "abyss_watcher" || id == "dread_knight" || id == "eldritch_spawn") ? 30 : 18;
+            id == "abyss_watcher" || id == "dread_knight") ? 30 : 18;
 }
 
 } // namespace Data

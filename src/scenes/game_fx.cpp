@@ -367,7 +367,8 @@ void fxDecoyPlush(float x, float y, bool visualOnly) {
         float tri = (u < 1.0f) ? u : 2.0f - u;
         float sc = 1.0f + 0.25f * tri;
         g_gfx.drawSpriteKey("item_decoy_plush", x, y, 0, sc, sc);
-    }, [=]() { triggerStarBomb(x, y, visualOnly); });
+    // The Decoy Plush blast hurts enemies and crates but must not open secret walls
+    }, [=]() { triggerStarBomb(x, y, visualOnly, false); });
 }
 
 void fxChaosDice(float px, float py) {

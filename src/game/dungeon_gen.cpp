@@ -585,7 +585,8 @@ GeneratedFloor generateLevel7Floor(int levelIndex, uint32_t floorSeed, int playe
             if (rng.chance(0.5)) ch.bonusItemId = Inventory::rollItemIdByRarities(rng, { ItemRarity::Common, ItemRarity::Uncommon });
             room.loot.push_back(ch);
 
-            if (rng.chance(0.45)) {
+            // 1/3 of the old 0.45 chance. Still one RNG call, so the rest of the floor stays the same.
+            if (rng.chance(0.45 / Inventory::SHARD_YIELD_DIVISOR)) {
                 char suid[32];
                 std::snprintf(suid, sizeof(suid), "l7_sh_%d_%d", room.gx, room.gy);
                 LootSpawnState sh;
