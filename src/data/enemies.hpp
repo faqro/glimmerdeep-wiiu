@@ -83,4 +83,10 @@ inline const char* enemyBehaviorName(EnemyAIBehavior b) {
     return "CHASE";
 }
 
+// Enemies that spawn only on floors 6-7 drop hearts more often.
+inline int heartDropPercent(const std::string& id) {
+    return (id == "voidling" || id == "shadow_mote" || id == "night_weaver" ||
+            id == "abyss_watcher" || id == "dread_knight" || id == "eldritch_spawn") ? 30 : 18;
+}
+
 } // namespace Data

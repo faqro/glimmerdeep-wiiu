@@ -227,7 +227,7 @@ void killEnemy(ActiveEnemy& enemy) {
     int bonus = (g_game.floor.modifier == LevelModifierId::GreedyShadows) ? 1 : 0;
     char su[32]; std::snprintf(su, sizeof(su), "sh_%d", g_game.projSeq++);
     spawnRoomLoot(su, LootSpawnState::Kind::Shard, ex, ey, "", (ed ? ed->shardDrop : 2) + bonus);
-    if ((std::rand() % 100) < 18) {
+    if ((std::rand() % 100) < (ed ? Data::heartDropPercent(enemy.defId) : 18)) {
         char hu[32]; std::snprintf(hu, sizeof(hu), "ht_%d", g_game.projSeq++);
         spawnRoomLoot(hu, LootSpawnState::Kind::Heart, ex + 8.0f, ey);
     }

@@ -687,7 +687,7 @@ void handleInteract(LocalPlayerActor& actor) {
         healingShrinePos(r, sx, sy);
         if (dist2(px, py, sx, sy) < 32.0f) {
             markActorUsedHealing(r, actor.state.id);
-            int heal = (startPlatformActive(r) || g_game.floor.modifier == LevelModifierId::LunarBloom) ? 6 : 4;
+            int heal = (startPlatformActive(r) || r.chamberShrine || g_game.floor.modifier == LevelModifierId::LunarBloom) ? 6 : 4;
             actor.state.hp = std::min(actor.state.maxHp, actor.state.hp + heal);
             g_game.healedAtAll = true;
             g_audio.playSfx(SfxId::Heal);
@@ -794,11 +794,11 @@ void handleInteract(LocalPlayerActor& actor) {
             } else if (g_net.mode == Net::Mode::Solo) {
                 if (actor.state.hp >= actor.state.maxHp) { showToast("Already at full HP!", 0xffe066); return; }
                 pil.used = true;
-                actor.state.hp = std::min(actor.state.maxHp, actor.state.hp + 4);
+                actor.state.hp = std::min(actor.state.maxHp, actor.state.hp + 5);
                 g_game.healedAtAll = true;
                 g_audio.playSfx(SfxId::Heal);
                 spawnParticles(pilX, pilY, 0x66ffd9, 10);
-                showToast("Pillar restored 2 Hearts!", 0x66ffd9);
+                showToast("Pillar restored 2.5 Hearts!", 0x66ffd9);
             } else {
                 const RemotePlayerState* downed = nullptr;
                 for (const auto& kv : g_game.remotePlayers) if (kv.second.snap.downed) { downed = &kv.second; break; }
