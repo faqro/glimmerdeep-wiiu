@@ -391,6 +391,7 @@ struct GameCtx {
     bool usedCheatsInRun = false;
     bool paused = false;
     bool transitioningLevel = false;
+    int portalRequestGx = -1, portalRequestGy = -1; // host: a teammate took the exit portal
 
     uint64_t runStartMs = 0;
     uint32_t runDateNum = 0;
@@ -555,6 +556,7 @@ extern GameCtx g_game;
 
 // Shared helpers across game modules
 bool isRoomAuthority();
+void saveRoomEnemies();
 bool isPointSolid(float x, float y, bool includeDoors = true);
 bool isWallSolid(float x, float y);
 void resolveCircleWalls(float& x, float& y, float radius, bool includeDoors);
@@ -633,6 +635,7 @@ void killEnemy(ActiveEnemy& enemy);
 void onRoomCleared();
 void tryAdvanceLevel(bool forceSkip = false);
 void triggerGameOver(bool victory);
+bool anyTeammateStanding(); // one not heard from yet (a new floor starts with none) counts as standing
 
 // Combat module
 void handlePrimaryAttack(LocalPlayerActor& actor);

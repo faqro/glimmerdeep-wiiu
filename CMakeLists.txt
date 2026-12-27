@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(glimmerdeep_wiiu VERSION 1.11.8 LANGUAGES C CXX)
+project(glimmerdeep_wiiu VERSION 1.11.9 LANGUAGES C CXX)
 
 if(NOT WIIU)
     message(FATAL_ERROR "Configure with the Wii U toolchain file: -DCMAKE_TOOLCHAIN_FILE=cmake/WiiUToolchain.cmake")
@@ -11,8 +11,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Wiistero: the pre-built wiiu-ppc pack from the faqro/wiistero-homebrew release (downloaded and checked against the SHA-256
 # below; nothing is compiled). To change version: set the tag and the `archive.sha256` of the release's wiistero-<version>-wiiu-ppc.pack.json.
-set(WIISTERO_TAG    "v0.27.0a9" CACHE STRING "Release tag of faqro/wiistero-homebrew to use")
-set(WIISTERO_SHA256 "d85969e58e7606658800d461dc10e91efc4eb39b0ff9967ac5b81045fe909e98" CACHE STRING "SHA-256 of that release's wiiu-ppc archive")
+set(WIISTERO_TAG    "v0.27.0a10" CACHE STRING "Release tag of faqro/wiistero-homebrew to use")
+set(WIISTERO_SHA256 "7577032f69b7736c8ce9c299cd1902bdbc4fa9f0afbe9e5eea29cb2e05731080" CACHE STRING "SHA-256 of that release's wiiu-ppc archive")
 set(WIISTERO_PACK_DIR "" CACHE PATH "An already unpacked wiiu-ppc pack to use instead of downloading one (for example a local build)")
 if(WIISTERO_PACK_DIR)
     find_package(wiistero CONFIG REQUIRED PATHS "${WIISTERO_PACK_DIR}/cmake" NO_DEFAULT_PATH)

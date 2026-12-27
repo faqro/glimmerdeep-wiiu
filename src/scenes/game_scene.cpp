@@ -511,6 +511,23 @@ static void startSimonPlayback() {
 }
 
 // Rebuilds the current room so a wall a teammate opened becomes a doorway
+// Call before a teammate's enemy list is copied into the room: the boss isn't in room.enemies, and movement shows
+// that someone has already been fighting here
+static void noteRemoteEnemies(RoomData& r, const Net::Json& list) {
+    for (const auto& es : list.items()) {
+        const std::string uid = es.get("uid").asString("");
+        const float x = static_cast<float>(es.get("x").asNumber(0.0));
+        const float y = static_cast<float>(es.get("y").asNumber(0.0));
+        const float hp = static_cast<float>(es.get("hp").asNumber(0.0));
+        if (uid == "boss") {
+            if (es.get("alive").asBool(true) && hp > 0.0f) { r.bossHp = hp; r.bossX = x; r.bossY = y; }
+            continue;
+        }
+        for (const auto& re : r.enemies)
+            if (re.uid == uid && (std::abs(x - re.x) > 2.0f || std::abs(y - re.y) > 2.0f)) r.engaged = true;
+    }
+}
+
 static void rebuildForOpenedWall() {
     g_audio.playSfx(SfxId::Unlock);
     showToast("Secret passage opened!", 0xffe066);
@@ -1343,6 +1360,10 @@ void setupNetworkingCallbacks() {
             int idx = static_cast<int>(ev.get("uses").asInt(-1));
             RoomData& tr = g_game.floor.rooms[gy][gx];
             if (idx >= 0 && idx < static_cast<int>(tr.pillars.size())) tr.pillars[idx].used = true;
+        } else if (kind == "portal" && g_net.mode == Net::Mode::Host && gx >= 0 && gx < 6 && gy >= 0 && gy < 6) {
+            const RoomData& tr = g_game.floor.rooms[gy][gx];
+            // Acted on in updateGame: the floor must not change from inside the network callback
+            if (tr.type == RoomType::Boss && tr.bossDefeated) { g_game.portalRequestGx = gx; g_game.portalRequestGy = gy; }
         } else if (kind == "anvil_use" && gx >= 0 && gx < 6 && gy >= 0 && gy < 6) {
             g_game.floor.rooms[gy][gx].anvilUsed = true;
         } else if (kind == "enemy_hit" && gx >= 0 && gx < 6 && gy >= 0 && gy < 6) {
@@ -1532,6 +1553,7 @@ void setupNetworkingCallbacks() {
                     b.ty = static_cast<int>(pb.get("ty").asInt(b.ty));
                 }
             }
+            if (!selfAuth) noteRemoteEnemies(r, rs.get("enemies"));
             if (!selfAuth && g_game.currentRoom != &r) {
                 for (const auto& es : rs.get("enemies").items()) {
                     std::string uid = es.get("uid").asString("");
@@ -1608,6 +1630,24 @@ void setupNetworkingCallbacks() {
         if (sync.has("bossDefeated")) r.bossDefeated = sync.get("bossDefeated").asBool(r.bossDefeated);
         applyAnvilDoorSync();
 
+        // Keep the room's stored enemies current wherever this player is, so a teammate leaving or dying keeps them
+        noteRemoteEnemies(r, sync.get("enemies"));
+        std::set<std::string> syncedIds;
+        for (const auto& es : sync.get("enemies").items()) {
+            std::string uid = es.get("uid").asString("");
+            syncedIds.insert(uid);
+            for (auto& re : r.enemies) {
+                if (re.uid != uid) continue;
+                re.x = static_cast<float>(es.get("x").asNumber(re.x));
+                re.y = static_cast<float>(es.get("y").asNumber(re.y));
+                re.hp = static_cast<float>(es.get("hp").asNumber(re.hp));
+                re.alive = es.get("alive").asBool(re.alive);
+            }
+        }
+        for (auto& re : r.enemies) {
+            if (re.alive && !syncedIds.count(re.uid)) { re.alive = false; re.hp = 0.0f; }
+        }
+
         if (inRoom) {
             std::set<std::string> aliveIds;
             for (const auto& es : sync.get("enemies").items()) {
@@ -1676,6 +1716,23 @@ void setupNetworkingCallbacks() {
 }
 
 } // namespace
+
+// Stores the live enemies in the current room, so they are the same when it is entered again
+void saveRoomEnemies() {
+    if (!g_game.currentRoom) return;
+    RoomData& r = *g_game.currentRoom;
+    for (const auto& ae : g_game.enemies) {
+        if (ae.uid == "boss") {
+            if (ae.alive && ae.hp > 0.0f) { r.bossHp = ae.hp; r.bossX = ae.x; r.bossY = ae.y; }
+            continue;
+        }
+        for (auto& re : r.enemies) {
+            if (re.uid == ae.uid) {
+                re.x = ae.x; re.y = ae.y; re.hp = ae.hp; re.alive = ae.alive && ae.hp > 0.0f;
+            }
+        }
+    }
+}
 
 // The reinforced door of the floor's anvil room opens for good once the floor boss is defeated.
 // Returns true if a door was opened by this call.
@@ -2084,18 +2141,42 @@ void triggerGameOver(bool victory) {
     g_scenes.goGameOver(p);
 }
 
+bool anyTeammateStanding() {
+    for (const auto& lp : g_net.players) {
+        if (lp.peerId == g_net.localPeerId) continue;
+        auto it = g_game.remotePlayers.find(lp.peerId);
+        if (it == g_game.remotePlayers.end() || !it->second.snap.downed) return true;
+    }
+    return false;
+}
+
+// Downed players aren't waited for
+static bool livingPlayersIn(int gx, int gy) {
+    const auto& self = g_game.curPlayer();
+    if (!self.downed && (self.gx != gx || self.gy != gy)) return false;
+    for (const auto& kv : g_game.remotePlayers) {
+        const auto& p = kv.second.snap;
+        if (!p.downed && (p.gx != gx || p.gy != gy)) return false;
+    }
+    return true;
+}
+
 void tryAdvanceLevel(bool forceSkip) {
     if (g_game.transitioningLevel) return;
-    if (g_net.mode == Net::Mode::Client && !forceSkip) {
-        showToast("Waiting for host at portal...", 0x66ffd9);
-        return;
-    }
-    if (g_net.mode == Net::Mode::Host && !forceSkip) {
-        for (const auto& kv : g_game.remotePlayers) {
-            if (!kv.second.snap.downed && (kv.second.snap.gx != 5 || kv.second.snap.gy != 2)) {
-                showToast("Waiting for teammates in Boss Room!", 0xffe066);
-                return;
-            }
+    if (g_net.mode != Net::Mode::Solo && !forceSkip) {
+        const int gx = g_game.currentRoom->gx, gy = g_game.currentRoom->gy;
+        if (!livingPlayersIn(gx, gy)) {
+            showToast("Waiting for teammates in Boss Room!", 0xffe066);
+            return;
+        }
+        // Anyone alive can take the portal; the host is the one that changes the floor
+        if (g_net.mode == Net::Mode::Client) {
+            Net::Json ev = Net::Json::object();
+            ev.set("peerId", g_game.curPlayer().id);
+            ev.set("gx", gx); ev.set("gy", gy);
+            ev.set("kind", "portal");
+            g_net.broadcastInteract(ev);
+            return;
         }
     }
 
@@ -2164,15 +2245,7 @@ static void initialSpawnOffset(int slot, int count, float& dx, float& dy) {
 void loadRoom(int gx, int gy, float spawnX, float spawnY, bool isSpectating) {
     const bool isInitialSpawn = g_pendingInitialSpawn;
     g_pendingInitialSpawn = false;
-    if (g_game.currentRoom && !g_game.enemies.empty() && isRoomAuthority()) {
-        for (const auto& ae : g_game.enemies) {
-            for (auto& re : g_game.currentRoom->enemies) {
-                if (re.uid == ae.uid) {
-                    re.x = ae.x; re.y = ae.y; re.hp = ae.hp; re.alive = ae.alive && ae.hp > 0.0f;
-                }
-            }
-        }
-    }
+    if (isRoomAuthority()) saveRoomEnemies();
 
     g_game.solidWallTiles.clear();
     g_game.crates.clear();
@@ -2446,10 +2519,13 @@ void loadRoom(int gx, int gy, float spawnX, float spawnY, bool isSpectating) {
     if (!room.cleared && (room.type == RoomType::Combat || room.type == RoomType::Hazard ||
         room.type == RoomType::Elite || (room.type == RoomType::Merchant && !room.enemies.empty()))) {
         int aliveCount = 0;
+        // No spawn-in for enemies a teammate has already fought
+        bool spawnIn = firstVisit && !room.engaged;
+        for (const auto& es : room.enemies) if (!es.alive || es.hp < es.maxHp) spawnIn = false;
         for (const auto& es : room.enemies) {
             if (!es.alive) continue;
             aliveCount++;
-            spawnEnemyEntity(es.uid, es.defId, es.x, es.y, es.hp, es.maxHp, es.isElite, false, firstVisit);
+            spawnEnemyEntity(es.uid, es.defId, es.x, es.y, es.hp, es.maxHp, es.isElite, false, spawnIn);
         }
         if (aliveCount > 0) room.doorsLocked = true;
         else { room.cleared = true; room.doorsLocked = false; }
@@ -2462,22 +2538,31 @@ void loadRoom(int gx, int gy, float spawnX, float spawnY, bool isSpectating) {
             room.doorsLocked = true;
         }
         if (!room.bossDefeated) {
-            if (g_game.levelIndex == 6) {
+            const bool fought = room.bossHp > 0.0f;
+            if (g_game.levelIndex == 6 && !fought) {
                 g_game.nyarSummonPending = true;
                 g_game.nyarSummoning = false;
                 g_audio.stopBossLaughLoop();
                 g_audio.setMusicTrack(normalMusicTrack());
             } else {
+                g_game.nyarSummonPending = false;
+                g_game.nyarSummoning = false;
                 room.doorsLocked = true;
                 const auto& biome = Data::BIOMES[std::min(g_game.levelIndex, Data::BIOME_COUNT - 1)];
                 const auto* bd = Data::findBoss(biome.bossId);
                 if (bd) {
                     int pCount = (g_net.mode == Net::Mode::Solo) ? 1 : static_cast<int>(g_net.players.size());
                     float bhp = static_cast<float>(bd->hp) * (1.0f + std::max(0, pCount - 1) * 0.45f);
-                    spawnEnemyEntity("boss", bd->id, 128.0f, 88.0f, bhp, bhp, false, true, firstVisit);
+                    spawnEnemyEntity("boss", bd->id, fought ? room.bossX : 128.0f, fought ? room.bossY : 88.0f,
+                                     fought ? std::min(room.bossHp, bhp) : bhp, bhp, false, true, firstVisit && !fought);
                     showToast(std::string(bd->name) + ": " + bd->subtitle, 0xff75c3);
                 }
-                g_audio.setMusicTrack(MusicTrack::Boss);
+                if (g_game.levelIndex == 6) {
+                    g_audio.setMusicTrack(MusicTrack::NyarBoss);
+                    g_audio.startBossLaughLoop();
+                } else {
+                    g_audio.setMusicTrack(MusicTrack::Boss);
+                }
             }
         } else {
             g_audio.stopBossLaughLoop();
@@ -2650,6 +2735,11 @@ static bool insideDoorTrigger(const DoorZone& d, float px, float py) {
 
 void updateGame(float dt) {
     if (g_net.mode != Net::Mode::Solo) g_net.update();
+    if (g_game.portalRequestGx >= 0) {
+        const int gx = g_game.portalRequestGx, gy = g_game.portalRequestGy;
+        g_game.portalRequestGx = -1;
+        if (livingPlayersIn(gx, gy)) { tryAdvanceLevel(true); return; }
+    }
     updateRemoteLances(dt);
     if (g_game.toastMs > 0.0f) g_game.toastMs -= dt;
     if (g_game.shakeMs > 0.0f) g_game.shakeMs = std::max(0.0f, g_game.shakeMs - dt);
@@ -2782,9 +2872,7 @@ void updateGame(float dt) {
             actor.state.downedTimerMs -= dt;
             bool anyAlive = false;
             for (const auto& lp : g_game.localPlayers) if (!lp.state.downed) anyAlive = true;
-            if (!g_localCoopActive && g_net.mode != Net::Mode::Solo) {
-                for (const auto& kv : g_game.remotePlayers) if (!kv.second.snap.downed) anyAlive = true;
-            }
+            if (!g_localCoopActive && g_net.mode != Net::Mode::Solo && anyTeammateStanding()) anyAlive = true;
             if (!anyAlive) { triggerGameOver(false); return; }
 
             // Spectate in online co-op
@@ -3549,6 +3637,12 @@ void updateGame(float dt) {
                                 Net::Json ej = Net::Json::object();
                                 ej.set("uid", e.uid); ej.set("x", e.x); ej.set("y", e.y);
                                 ej.set("hp", e.hp); ej.set("alive", e.alive);
+                                enj.push(ej);
+                            }
+                            if (r.bossHp > 0.0f && !r.bossDefeated) {
+                                Net::Json ej = Net::Json::object();
+                                ej.set("uid", "boss"); ej.set("x", r.bossX); ej.set("y", r.bossY);
+                                ej.set("hp", r.bossHp); ej.set("alive", true);
                                 enj.push(ej);
                             }
                         }

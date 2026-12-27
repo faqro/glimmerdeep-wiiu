@@ -176,11 +176,11 @@ void damagePlayer(LocalPlayerActor& actor, int rawDmg, bool fromBurn, bool fromP
         return;
     }
 
+    // A downed player stops being the room authority, so leaving to spectate would no longer save the room
+    if (isRoomAuthority()) saveRoomEnemies();
     actor.state.downed = true;
     actor.state.downedTimerMs = 20000.0f;
-    bool anyRemoteAlive = false;
-    for (const auto& kv : g_game.remotePlayers) if (!kv.second.snap.downed) anyRemoteAlive = true;
-    if (!anyRemoteAlive) {
+    if (!anyTeammateStanding()) {
         Net::Json ev = Net::Json::object();
         ev.set("peerId", actor.state.id);
         ev.set("gx", g_game.currentRoom->gx); ev.set("gy", g_game.currentRoom->gy);

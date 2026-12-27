@@ -353,6 +353,10 @@ struct RoomData {
     std::vector<PuzzleSimonRune> simonRunes;
 
     bool bossDefeated = false;
+    // The boss as last seen (bossHp 0: not fought yet), so re-entering the room doesn't heal it
+    float bossHp = 0.0f, bossX = 0.0f, bossY = 0.0f;
+    // A teammate has already had these enemies moving, so they don't spawn in again
+    bool engaged = false;
     std::vector<std::string> brokenCrates;
     int widthTiles = 11;
     int heightTiles = 11;
