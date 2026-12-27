@@ -393,6 +393,7 @@ struct PlayerStateSnapshot {
     bool inExitReady = false;
     std::string animState = "idle";
     bool flipX = false;
+    bool chilled = false; // slowed by a floor 2 wind gust
 };
 
 // Classic Controller and Wii U Pro Controller share ClassicController (twin-stick, same buttons); the GamePad uses the same layout.

@@ -77,6 +77,20 @@ void spawnWindGustVisuals() {
     }
 }
 
+static void broadcastRoomEvent(const RoomData& r, const char* kind, const char* targetId, int value);
+
+// A gust through the room on screen: everyone standing in it is chilled and slowed
+void applyWindGust() {
+    spawnWindGustVisuals();
+    g_audio.playSfx(SfxId::WindGust);
+    for (auto& lp : g_game.localPlayers) {
+        if (!lp.state.downed) lp.windSlowMs = std::max(lp.windSlowMs, 4000.0f);
+    }
+    for (auto& e : g_game.enemies) {
+        if (e.alive) e.windSlowMs = std::max(e.windSlowMs, 4000.0f);
+    }
+}
+
 void updateFloorWeather(float dt) {
     g_game.floorWeatherElapsedMs += dt;
     if (g_game.levelIndex == 1 && g_game.currentRoom) {
@@ -86,16 +100,13 @@ void updateFloorWeather(float dt) {
             kv.second -= dt;
             if (kv.second <= 0.0f) {
                 kv.second = static_cast<float>(20000 + (std::rand() % 20000));
-                if (kv.first == curK) {
-                    spawnWindGustVisuals();
-                    g_audio.playSfx(SfxId::WindGust);
-                    for (auto& lp : g_game.localPlayers) {
-                        if (!lp.state.downed) lp.windSlowMs = std::max(lp.windSlowMs, 4000.0f);
-                    }
-                    for (auto& e : g_game.enemies) {
-                        if (e.alive) e.windSlowMs = std::max(e.windSlowMs, 4000.0f);
-                    }
+                // Online the host decides when each room gusts, so everyone in it feels the same one
+                if (g_net.mode == Net::Mode::Client) continue;
+                int gx = 0, gy = 0;
+                if (g_net.mode == Net::Mode::Host && std::sscanf(kv.first.c_str(), "%d,%d", &gx, &gy) == 2) {
+                    broadcastRoomEvent(g_game.floor.rooms[gy][gx], "gust", "", 0);
                 }
+                if (kv.first == curK) applyWindGust();
             }
         }
     }
@@ -1130,6 +1141,7 @@ void setupNetworkingCallbacks() {
         rp.snap.activeSlot = static_cast<int>(st.get("activeSlot").asInt(0));
         rp.snap.animState = st.get("animState").asString("idle");
         rp.snap.flipX = st.get("flipX").asBool(false);
+        rp.snap.chilled = st.get("chilled").asBool(false);
 
         rp.snap.statusEffects.clear();
         for (const auto& se : st.get("statusEffects").items()) {
@@ -1421,6 +1433,8 @@ void setupNetworkingCallbacks() {
             }
         } else if (kind == "puzzle" && gx >= 0 && gx < 6 && gy >= 0 && gy < 6) {
             applyRemotePuzzle(g_game.floor.rooms[gy][gx], tid, static_cast<int>(ev.get("uses").asInt(0)));
+        } else if (kind == "gust" && g_game.levelIndex == 1 && g_game.currentRoom && gx == g_game.currentRoom->gx && gy == g_game.currentRoom->gy) {
+            applyWindGust();
         } else if (kind == "secret" && gx >= 0 && gx < 6 && gy >= 0 && gy < 6) {
             RoomData& tr = g_game.floor.rooms[gy][gx];
             if (tid == "found") {
@@ -3448,6 +3462,12 @@ void updateGame(float dt) {
             auto& rp = kv.second;
             rp.hitFlashMs = std::max(0.0f, rp.hitFlashMs - dt);
             rp.reviveAnimMs = std::max(0.0f, rp.reviveAnimMs - dt);
+            // Burning teammates shed flames about once a second, like you do
+            const bool acidBurn = StatusEffects::has(rp.snap.statusEffects, StatusEffectId::AcidBurning);
+            if (!rp.snap.downed && g_game.currentRoom && rp.snap.gx == g_game.currentRoom->gx && rp.snap.gy == g_game.currentRoom->gy &&
+                (acidBurn || StatusEffects::has(rp.snap.statusEffects, StatusEffectId::Burning)) && std::rand() % 1000 < static_cast<int>(dt)) {
+                spawnFireParticles(rp.displayX, rp.displayY, 3, acidBurn);
+            }
             float lerp = 1.0f - std::exp(-dt * 0.022f);
             float d = dist2(rp.displayX, rp.displayY, rp.snap.x, rp.snap.y);
             if (d > 48.0f) { rp.displayX = rp.snap.x; rp.displayY = rp.snap.y; }
@@ -3507,6 +3527,7 @@ void updateGame(float dt) {
                 stArr.push(sj);
             }
             pj.set("statusEffects", stArr);
+            if (g_game.localPlayers[g_game.activeActorIdx].windSlowMs > 0.0f) pj.set("chilled", true);
 
             Net::Json ownProjs = Net::Json::array();
             int pn = 0;
@@ -4274,9 +4295,11 @@ void renderGame() {
         uint32_t tint = 0xffffff;
         TintMode tm = TintMode::Multiply;
         if (rp.hitFlashMs > 0.0f) { tint = 0xffffff; tm = TintMode::Fill; }
-        else if (!rp.snap.downed && StatusEffects::has(rp.snap.statusEffects, StatusEffectId::Sluggish)) tint = 0x55ff88;
+        // Same colours, in the same order, as your own
         else if (!rp.snap.downed && StatusEffects::has(rp.snap.statusEffects, StatusEffectId::AcidBurning)) tint = 0xc3f58a;
         else if (!rp.snap.downed && StatusEffects::has(rp.snap.statusEffects, StatusEffectId::Burning)) tint = 0xffbe85;
+        else if (!rp.snap.downed && rp.snap.chilled) tint = 0x7dd3fc;
+        else if (!rp.snap.downed && StatusEffects::has(rp.snap.statusEffects, StatusEffectId::Sluggish)) tint = 0x55ff88;
         std::string ptex = "player_" + rp.snap.paletteId;
         g_gfx.drawSpriteKey(ptex.c_str(), rp.displayX, rp.displayY, frame, sc, sc, 0.0f, tint, 1.0f, rp.snap.flipX, 0.5f, 0.5f, BlendMode::Alpha, tm);
         if (!g_save.settings().hideUsernames) {

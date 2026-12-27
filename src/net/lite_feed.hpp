@@ -227,7 +227,7 @@ inline Json trimPlayerState(const Json& s, int64_t sentAt, bool shots = false) {
     for (const char* k : { "gx", "gy", "x", "y", "vgx", "vgy" }) keepInt(s, o, k);
     for (const char* k : { "vx", "vy", "downedTimerMs" }) keepInt(s, o, k, true);
     for (const char* k : { "hp", "maxHp", "shield" }) keep(s, o, k);
-    for (const char* k : { "downed", "dodging", "flipX" }) keepTrue(s, o, k);
+    for (const char* k : { "downed", "dodging", "flipX", "chilled" }) keepTrue(s, o, k);
     if (s.get("animState").asString("idle") != "idle") keep(s, o, "animState");
     Json st = Json::array();
     for (const Json& e : s.get("statusEffects").items()) {
