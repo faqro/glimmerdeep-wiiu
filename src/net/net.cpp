@@ -485,7 +485,7 @@ void Session::sendFeed(int ch, const Json& data) {
     const Lite::Feed feed = ch == CH_PSTATE ? Lite::Feed::player
                             : ch == CH_RSYNC ? Lite::Feed::room
                             : ch == CH_WSYNC ? Lite::Feed::world
-                                             : Lite::Feed::none; // lite peers draw no remote attacks
+                                             : Lite::Feed::attack;
     const bool split = Lite::sendSplit(
         lite_, feed, act_[ch], data, players, localPeerId, directPeers_, nowMs(),
         [&](const std::string& to) { sendRelay(ch, data, to, localPeerId, ""); },
@@ -591,7 +591,7 @@ void Session::dispatch(int ch, const Json& data, const std::string& from) {
             }
             break;
         case CH_PSTATE:
-            lite_.seePlayerState(from, data);
+            lite_.seePlayerState(from, data, nowMs());
             if (onRemotePlayerState) onRemotePlayerState(data, from);
             break;
         case CH_WSYNC:

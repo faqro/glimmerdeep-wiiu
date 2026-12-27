@@ -379,21 +379,7 @@ void fxChaosDice(float px, float py) {
     });
 }
 
-void fxHeldWeaponPulse(float x, float y, float angle, bool isPrism, float reach, int flameCount) {
-    const float c = std::cos(angle), s = std::sin(angle);
-    if (isPrism) {
-        const float ex = x + c * reach, ey = y + s * reach;
-        fxSpawn(0.0f, 130.0f, 1, [=](float t) {
-            float a = 1.0f - fxProg(t, 0.0f, 130.0f);
-            g_gfx.drawLine(x, y, ex, ey, 9.0f, 0xff8c1a, 0.32f * a);
-            g_gfx.drawLine(x, y, ex, ey, 4.8f, 0xffe066, 0.85f * a);
-            g_gfx.drawLine(x, y, ex, ey, 2.1f, 0xffffff, a);
-            g_gfx.fillCircle(ex, ey, 5.25f, 0xffe066, 0.8f * a);
-            g_gfx.fillCircle(ex, ey, 2.7f, 0xffffff, a);
-        });
-        spawnFireParticles(ex, ey, 1);
-        return;
-    }
+void fxHeldWeaponPulse(float x, float y, float angle, float reach, int flameCount) {
     static const uint32_t cols[4] = { 0xff4500, 0xff6b35, 0xff9f1c, 0xffe066 };
     for (int i = 0; i < flameCount; ++i) {
         float a = angle + frand(-0.2f, 0.2f);

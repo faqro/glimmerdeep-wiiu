@@ -287,8 +287,21 @@ struct CapeRig {
     bool valid[TRAILS] = {};
 };
 
+// Phaser deg/ms; locally fired boomerangs and bombs spin by their flags instead of spinSpeed
+inline float projectileSpin(const ActiveProjectile& pr) {
+    return pr.spinSpeed != 0.0f ? pr.spinSpeed : pr.boomerang ? 1.1f : (pr.starShatter || pr.starBomb) ? 0.6f : 0.0f;
+}
+
+// A teammate's Black Staff skeleton, smoothed toward its last reported spot
+struct RemoteSkeleton {
+    float tx = 0.0f, ty = 0.0f, x = 0.0f, y = 0.0f;
+    bool flipX = false;
+};
+
 struct RemotePlayerState {
     PlayerStateSnapshot snap;
+    std::vector<RemoteSkeleton> skeletons;
+    float beamMs = 0.0f, beamAngle = 0.0f, beamRange = 0.0f; // Haunter's Eye, held while their attacks keep arriving
     float displayX = 88.0f, displayY = 88.0f;
     float lastDirectMs = -99999.0f;
     float hitFlashMs = 0.0f;
@@ -493,6 +506,7 @@ struct GameCtx {
     float timeWarpFade = 0.0f; // 0..1 blue vignette strength
     float timeWarpClockMs = 0.0f; // real-time clock for the vignette's clock face
     float plateCooldownMs = 0.0f;
+    std::string plateHeldId; // plate ignored until the player steps off (reset under them)
     float blockPushCooldownMs = 0.0f;
     float giantStompCooldownMs = 0.0f;
     float bossSupplyMs = 0.0f;
@@ -594,7 +608,7 @@ void fxStarBombBlast(float x, float y);
 void fxMeteor(float mx, float my, std::function<void()> onImpact);
 void fxDecoyPlush(float x, float y, bool visualOnly);
 void fxChaosDice(float px, float py);
-void fxHeldWeaponPulse(float x, float y, float angle, bool isPrism, float reach, int flameCount = 5);
+void fxHeldWeaponPulse(float x, float y, float angle, float reach, int flameCount = 5); // flamethrower
 void fxGrappleLine(float x0, float y0, float x1, float y1);
 void spawnSlimeDropParticle(float x, float y);
 void fxRipOut(const std::string& paletteId, float ax, float ay, uint32_t accent, std::function<void()> onDone = nullptr);

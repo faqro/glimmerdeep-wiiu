@@ -66,6 +66,19 @@ void broadcastItemFx(const LocalPlayerActor& actor, const std::string& itemId,
     g_net.broadcastAttack(ev);
 }
 
+// The syringe is only thrown when another living player shares the room; otherwise it heals its user
+bool hasAllyInRoom(const LocalPlayerActor& actor) {
+    for (const auto& lp : g_game.localPlayers) {
+        if (&lp != &actor && !lp.state.downed) return true; // local co-op partners share the room
+    }
+    if (g_net.mode == Net::Mode::Solo || !g_game.currentRoom) return false;
+    for (const auto& kv : g_game.remotePlayers) {
+        const auto& al = kv.second.snap;
+        if (!al.downed && al.gx == g_game.currentRoom->gx && al.gy == g_game.currentRoom->gy) return true;
+    }
+    return false;
+}
+
 } // namespace
 
 // fromProjectile: an enemy projectile still hurts during an Umbral Lance charge, unlike body contact, hazards and everything else
@@ -588,7 +601,17 @@ void spawnWeaponAttack(float x, float y, float angle, const std::string& weaponI
             if (px < 17.0f || px > g_game.roomWidthPx - 17.0f || py < 17.0f || py > g_game.roomHeightPx - 17.0f ||
                 isWallSolid(px, py)) { reach = d; break; }
         }
-        fxHeldWeaponPulse(x, y, angle, prism, reach);
+        if (prism) { // drawn every frame for as long as their attacks keep arriving
+            auto it = g_game.remotePlayers.find(ownerId);
+            if (it != g_game.remotePlayers.end()) {
+                it->second.beamMs = 300.0f;
+                it->second.beamAngle = angle;
+                it->second.beamRange = w->range;
+            }
+            spawnFireParticles(x + std::cos(angle) * reach, y + std::sin(angle) * reach, 1);
+        } else {
+            fxHeldWeaponPulse(x, y, angle, reach);
+        }
         return;
     }
 
@@ -771,7 +794,7 @@ void useConsumable(LocalPlayerActor& actor, int slotIdx) {
         showToast("+" + std::to_string(heal) + " HP!", 0xff5d8f);
     } else if (id == "syringe") {
         int heal = static_cast<int>(std::round(3.0f * modMult));
-        if (g_net.mode == Net::Mode::Solo && !g_localCoopActive) {
+        if (!hasAllyInRoom(actor)) {
             actor.state.hp = std::min(actor.state.maxHp, actor.state.hp + heal);
             g_game.healedAtAll = true;
             g_audio.playSfx(SfxId::Heal);
@@ -1450,6 +1473,20 @@ void updateHeldWeapons(LocalPlayerActor& actor, float dt) {
     }
 
     float cosA = std::cos(actor.state.aimAngle), sinA = std::sin(actor.state.aimAngle);
+    // Teammates replay held weapons from a short attack pulse while the button is down
+    auto broadcastHeld = [&]() {
+        if (g_net.mode == Net::Mode::Solo || !g_game.currentRoom) return;
+        g_game.heldWeaponBroadcastMs += dt;
+        if (g_game.heldWeaponBroadcastMs < 100.0f) return;
+        g_game.heldWeaponBroadcastMs = 0.0f;
+        Net::Json ev = Net::Json::object();
+        ev.set("peerId", actor.state.id);
+        ev.set("gx", g_game.currentRoom->gx); ev.set("gy", g_game.currentRoom->gy);
+        ev.set("x", actor.state.x); ev.set("y", actor.state.y);
+        ev.set("angle", actor.state.aimAngle);
+        ev.set("weaponId", item.id);
+        g_net.broadcastAttack(ev);
+    };
     float reach = w->range;
     for (float d = 8.0f; d <= w->range; d += 4.0f) {
         if (isPointSolid(actor.state.x + cosA * d, actor.state.y + sinA * d, false)) { reach = d; break; }
@@ -1457,6 +1494,7 @@ void updateHeldWeapons(LocalPlayerActor& actor, float dt) {
 
     if (w->style == WeaponStyle::BeamPrism) {
         actor.beamActive = true;
+        broadcastHeld();
         float endX = actor.state.x + cosA * w->range, endY = actor.state.y + sinA * w->range;
         ActiveEnemy* hitE = nullptr;
         ActiveCrate* hitC = nullptr;
@@ -1502,10 +1540,11 @@ void updateHeldWeapons(LocalPlayerActor& actor, float dt) {
         }
     } else if (w->style == WeaponStyle::Flamethrower) {
         actor.flameActive = true;
+        broadcastHeld();
         actor.flameFxAccumMs += dt;
         if (actor.flameFxAccumMs >= 38.0f) {
             actor.flameFxAccumMs = 0.0f;
-            fxHeldWeaponPulse(actor.state.x, actor.state.y, actor.state.aimAngle, false, reach, 2);
+            fxHeldWeaponPulse(actor.state.x, actor.state.y, actor.state.aimAngle, reach, 2);
         }
         actor.flameDamageTickMs += dt;
         if (actor.flameDamageTickMs >= 250.0f) {
@@ -1797,7 +1836,9 @@ void updateProjectiles(float dt) {
             float lerp = 1.0f - std::exp(-dt * 0.02f);
             pr.x += (pr.targetX - pr.x) * lerp + pr.vx * sec * 0.35f;
             pr.y += (pr.targetY - pr.y) * lerp + pr.vy * sec * 0.35f;
-            if (pr.spinSpeed != 0.0f) pr.rotation += pr.spinSpeed * dt * DEG;
+            const float spin = projectileSpin(pr);
+            if (spin != 0.0f) pr.rotation += spin * dt * DEG;
+            else if (pr.rotateToVelocity && (pr.vx != 0.0f || pr.vy != 0.0f)) pr.rotation = std::atan2(pr.vy, pr.vx);
             continue;
         }
 
